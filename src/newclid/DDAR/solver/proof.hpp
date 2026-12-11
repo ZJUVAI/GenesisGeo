@@ -6,6 +6,7 @@
 #include "type/rational.hpp"
 #include "ar/reduced_equation.hpp"
 
+#include <cstdint>
 #include <set>
 #include <optional>
 #include <set>
@@ -29,8 +30,12 @@ class Proof
 {
 public:
     Proof(DDARSolver *solver, std::unique_ptr<Statement> &&p);
+    Proof(DDARSolver *solver, std::unique_ptr<Statement> &&p, int32_t max_point_idx);
 
     void prove_by_assumption();
+    void set_proved_no_ar(ProofState state) { _state = state; _depth = 0; }
+    void mark_contributed_ar() { _contributed_ar = true; }
+    bool contributed_ar() const { return _contributed_ar; }
 
     bool is_proved() const { return _state != ProofState::NOT_PROVED; }
 
@@ -68,6 +73,8 @@ public:
 
     Point max_point() const { return _statement->max_point(); }
 
+    int32_t max_point_idx() const { return _max_point_idx; }
+
     std::vector<ReducedEquation *> reduced_equations(std::string type)
     {
         ensure_equations_initialized();
@@ -98,9 +105,14 @@ private:
     std::vector<ReducedEquation *> _eqn_distlog;
     ReducedEquation *_dep;
     std::vector<Proof *> _deps;
+    int32_t _max_point_idx{-1};
     long long _depth{-1};
     bool _equations_initialized{false};
-    std::optional<size_t> _last_ar_revision;
+    bool _no_ar{false};
+    bool _contributed_ar{false};
+    size_t _last_rev_dist{static_cast<size_t>(-1)};
+    size_t _last_rev_slope{static_cast<size_t>(-1)};
+    size_t _last_rev_distlog{static_cast<size_t>(-1)};
 };
 
 #endif // PROOF_HPP

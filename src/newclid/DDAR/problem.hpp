@@ -28,7 +28,13 @@ public:
 
     Point &point(size_t index);
 
+    const Point &point(size_t index) const;
+
     std::vector<Point> points();
+
+    const std::vector<Point> &points() const;
+
+    int point_index(const Point &pt) const;
 
     std::string name();
 

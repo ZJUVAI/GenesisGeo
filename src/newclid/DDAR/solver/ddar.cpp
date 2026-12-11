@@ -4,6 +4,7 @@
 #include "solver/proof.hpp"
 #include "solver/simplify.hpp"
 #include "matcher.hpp"
+#include "profiler.hpp"
 #include <vector>
 #include <map>
 #include <string>
@@ -14,6 +15,8 @@
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
+#include <limits>
+#include <stdexcept>
 #include <unordered_set>
 
 using namespace std;
@@ -21,19 +24,23 @@ using namespace std;
 DDARSolver::DDARSolver(Problem *problem, const std::map<std::string, bool> &config)
     : _problem(problem), _config(config)
 {
+    if (g_ddar_profile.enabled) g_ddar_profile.calls++;
     Matcher matcher(problem, config);
-
-    for (auto &thm : std::move(matcher).take_theorems())
     {
-        insert_application(std::move(thm));
-    }
-    for (const auto &hyp : problem->hypotheses())
-    {
-        this->insert_statement(hyp->normalize())->prove_by_assumption();
-    }
-    for (const auto &goal : problem->goals())
-    {
-        _goals.push_back(this->insert_statement(goal->normalize()));
+        ScopedDDARTimer _t(g_ddar_profile.insert_app_ms);
+        for (auto &thm : std::move(matcher).take_theorems())
+        {
+            insert_application(std::move(thm));
+        }
+        if (g_ddar_profile.enabled) g_ddar_profile.total_apps += _applications.size();
+        for (const auto &hyp : problem->hypotheses())
+        {
+            this->insert_statement(hyp->normalize())->prove_by_assumption();
+        }
+        for (const auto &goal : problem->goals())
+        {
+            _goals.push_back(this->insert_statement(goal->normalize()));
+        }
     }
     // 旧 AR 候选队列填充。
     // std::map<Point, std::vector<size_t>> by_max_point;
@@ -57,8 +64,161 @@ DDARSolver::DDARSolver(Problem *problem, const std::map<std::string, bool> &conf
     // }
 }
 
+DDARSolver::DDARSolver(Problem *problem, const std::map<std::string, bool> &config, std::vector<Theorem> &&theorems)
+    : _problem(problem), _config(config)
+{
+    if (g_ddar_profile.enabled) g_ddar_profile.calls++;
+    ScopedDDARTimer _t(g_ddar_profile.insert_app_ms);
+    _applications.reserve(theorems.size());
+    for (auto &thm : theorems)
+    {
+        insert_application(std::move(thm));
+    }
+    if (g_ddar_profile.enabled) g_ddar_profile.total_apps += _applications.size();
+    for (const auto &hyp : problem->hypotheses())
+    {
+        this->insert_statement(hyp->normalize())->prove_by_assumption();
+    }
+    for (const auto &goal : problem->goals())
+    {
+        _goals.push_back(this->insert_statement(goal->normalize()));
+    }
+}
+
+BaseSolverSnapshot DDARSolver::capture_snapshot() const
+{
+    BaseSolverSnapshot snap;
+    snap.rule_names = _rule_names;
+
+    std::unordered_map<const Proof *, uint32_t> proof_to_id;
+    proof_to_id.reserve(_statement_proofs.size());
+
+    auto intern_proof = [&](const Proof *pf) -> uint32_t
+    {
+        auto [it, inserted] = proof_to_id.emplace(pf, static_cast<uint32_t>(snap.stmts.size()));
+        if (inserted)
+        {
+            BaseSolverSnapshot::SnapStmt ss;
+            ss.key = pf->statement()->to_string();
+            ss.stmt = pf->statement()->clone();
+            ss.proved = pf->is_proved();
+            ss.needs_ar = pf->contributed_ar();
+            ss.max_pt_idx = pf->max_point_idx();
+            snap.stmts.push_back(std::move(ss));
+        }
+        return it->second;
+    };
+
+    for (const Proof *pf : _checked_statements)
+    {
+        intern_proof(pf);
+    }
+
+    snap.pending_apps.reserve(_applications.size());
+    for (const auto &app : _applications)
+    {
+        if (app.state() != ApplicationState::PENDING)
+            continue;
+        BaseSolverSnapshot::SnapApp sa;
+        sa.rule_id = app.rule_id();
+        sa.max_pt_idx = app.max_point_idx();
+        sa.hyp_ids.reserve(app.hypotheses().size());
+        for (const Proof *h : app.hypotheses())
+            sa.hyp_ids.push_back(intern_proof(h));
+        sa.conc_ids.reserve(app.conclusions().size());
+        for (const Proof *c : app.conclusions())
+            sa.conc_ids.push_back(intern_proof(c));
+        snap.pending_apps.push_back(std::move(sa));
+    }
+    return snap;
+}
+
+DDARSolver::DDARSolver(Problem *problem, const std::map<std::string, bool> &config,
+                       const BaseSolverSnapshot &snap, std::vector<Theorem> &&extra_theorems,
+                       size_t extra_hyp_start)
+    : _problem(problem), _config(config)
+{
+    if (g_ddar_profile.enabled) g_ddar_profile.calls++;
+    ScopedDDARTimer _t(g_ddar_profile.insert_app_ms);
+
+    _rule_names = snap.rule_names;
+    _rule_name_ids.reserve(_rule_names.size() + 16);
+    for (uint32_t i = 0; i < static_cast<uint32_t>(_rule_names.size()); ++i)
+    {
+        _rule_name_ids.emplace(_rule_names[i], i);
+    }
+
+    _statement_proofs.reserve(snap.stmts.size() + extra_theorems.size() * 2 + 32);
+    std::vector<Proof *> base_proofs(snap.stmts.size(), nullptr);
+    for (size_t i = 0; i < snap.stmts.size(); ++i)
+    {
+        const auto &ss = snap.stmts[i];
+        auto pf = std::make_unique<Proof>(this, ss.stmt->clone(), ss.max_pt_idx);
+        Proof *raw = pf.get();
+        _statement_proofs.emplace(ss.key, std::move(pf));
+        base_proofs[i] = raw;
+    }
+    for (size_t i = 0; i < snap.stmts.size(); ++i)
+    {
+        const auto &ss = snap.stmts[i];
+        if (!ss.proved)
+            continue;
+        Proof *raw = base_proofs[i];
+        if (raw->is_proved())
+            continue;
+        if (ss.needs_ar)
+        {
+            raw->prove_by_assumption();
+        }
+        else
+        {
+            raw->set_proved_no_ar(ProofState::PROVED_BY_ASSUMPTION);
+        }
+    }
+
+    _applications.reserve(snap.pending_apps.size() + extra_theorems.size());
+    // Insert z_0 incremental theorems FIRST so run_targeted_ar prioritizes new aux applications
+    for (auto &thm : extra_theorems)
+    {
+        insert_application(std::move(thm));
+    }
+
+    std::vector<Proof *> hyps;
+    std::vector<Proof *> concs;
+    for (const auto &sa : snap.pending_apps)
+    {
+        hyps.clear();
+        for (uint32_t id : sa.hyp_ids)
+            hyps.push_back(base_proofs[id]);
+        concs.clear();
+        for (uint32_t id : sa.conc_ids)
+            concs.push_back(base_proofs[id]);
+        const size_t proof_offset = _app_proofs.size();
+        _app_proofs.insert(_app_proofs.end(), hyps.begin(), hyps.end());
+        _app_proofs.insert(_app_proofs.end(), concs.begin(), concs.end());
+        _applications.emplace_back(
+            this, sa.rule_id, proof_offset,
+            static_cast<uint16_t>(hyps.size()),
+            static_cast<uint16_t>(concs.size()),
+            sa.max_pt_idx);
+    }
+    if (g_ddar_profile.enabled) g_ddar_profile.total_apps += _applications.size();
+
+    const auto &all_hyps = problem->hypotheses();
+    for (size_t i = extra_hyp_start; i < all_hyps.size(); ++i)
+    {
+        this->insert_statement(all_hyps[i]->normalize())->prove_by_assumption();
+    }
+    for (const auto &goal : problem->goals())
+    {
+        _goals.push_back(this->insert_statement(goal->normalize()));
+    }
+}
+
 bool DDARSolver::run_level(const Point &max_pt)
 {
+    ScopedDDARTimer _t(g_ddar_profile.run_level_ms);
+    if (g_ddar_profile.enabled) g_ddar_profile.run_level_calls++;
     size_t num_stmts = _checked_statements.size();
     _level++;
 
@@ -90,13 +250,25 @@ bool DDARSolver::run_level(const Point &max_pt)
     //     }
     // }
 
+    const int32_t max_pt_idx = _problem->point_index(max_pt);
     size_t const n = _applications.size();
     for (size_t i = 0; i < n; i++)
     {
-        if (_applications[i].max_point() <= max_pt && _applications[i].state() == ApplicationState::PENDING)
+        if ((i & 255u) == 0u && deadline_exceeded())
+        {
+            return false;
+        }
+        auto &app = _applications[i];
+        if (app.state() == ApplicationState::PENDING &&
+            (max_pt_idx >= 0 ? app.max_point_idx() <= max_pt_idx : app.max_point() <= max_pt))
         {
             advance_theorem(i);
         }
+    }
+
+    if (deadline_exceeded())
+    {
+        return false;
     }
 
     if (!_problem->goals().empty())
@@ -123,19 +295,59 @@ bool DDARSolver::run(size_t max_levels)
 {
     bool has_goal = !_problem->goals().empty();
 
-    for (Point const &pt : _problem->points())
+    if (get_config("skip_point_prefixes", false) && !_problem->points().empty())
     {
+        const Point &last_pt = _problem->points().back();
         for (size_t i = 0; i < max_levels; ++i)
         {
-            if (!run_level(pt))
+            if (deadline_exceeded())
+            {
+                return false;
+            }
+            const bool progressed = run_level(last_pt);
+            if (_solved)
+            {
+                return true;
+            }
+            if (!progressed)
             {
                 break;
             }
         }
-        if (_solved)
+    }
+    else
+    {
+        for (Point const &pt : _problem->points())
         {
-            return _solved;
+            if (deadline_exceeded())
+            {
+                return false;
+            }
+            for (size_t i = 0; i < max_levels; ++i)
+            {
+                if (deadline_exceeded())
+                {
+                    return false;
+                }
+                const bool progressed = run_level(pt);
+                if (_solved)
+                {
+                    return true;
+                }
+                if (!progressed)
+                {
+                    break;
+                }
+            }
+            if (_solved || deadline_exceeded())
+            {
+                return _solved;
+            }
         }
+    }
+    if (deadline_exceeded())
+    {
+        return false;
     }
     if (!has_goal)
     {
@@ -143,6 +355,42 @@ bool DDARSolver::run(size_t max_levels)
     }
     else if (max_levels > 0 && get_config("targeted_ar", true))
     {
+        ScopedDDARTimer _t(g_ddar_profile.targeted_ar_ms);
+        run_targeted_ar(max_levels);
+    }
+    return _solved;
+}
+
+bool DDARSolver::run_from_point(size_t point_idx, size_t max_levels)
+{
+    const bool has_goal = !_problem->goals().empty();
+    const auto &pts = _problem->points();
+    for (size_t p = point_idx; p < pts.size(); ++p)
+    {
+        if (deadline_exceeded())
+            return false;
+        for (size_t i = 0; i < max_levels; ++i)
+        {
+            if (deadline_exceeded())
+                return false;
+            const bool progressed = run_level(pts[p]);
+            if (_solved)
+                return true;
+            if (!progressed)
+                break;
+        }
+        if (_solved || deadline_exceeded())
+            return _solved;
+    }
+    if (deadline_exceeded())
+        return false;
+    if (!has_goal)
+    {
+        _solved = true;
+    }
+    else if (max_levels > 0 && get_config("targeted_ar", true))
+    {
+        ScopedDDARTimer _t(g_ddar_profile.targeted_ar_ms);
         run_targeted_ar(max_levels);
     }
     return _solved;
@@ -150,6 +398,10 @@ bool DDARSolver::run(size_t max_levels)
 
 void DDARSolver::simplify_ar()
 {
+    if (deadline_exceeded())
+    {
+        return;
+    }
     // 阈值：仅对依赖数 >= SIMPLIFY_PREMISE_THRESHOLD 的 AR 语句尝试简化。
     constexpr size_t SIMPLIFY_PREMISE_THRESHOLD = 4;
 
@@ -321,16 +573,74 @@ void DDARSolver::advance_theorem(size_t index)
     }
 }
 
-void DDARSolver::insert_application(Theorem thm)
+uint32_t DDARSolver::intern_rule_name(const string &rule)
 {
-    _applications.emplace_back(this, move(thm));
+    auto [it, inserted] = _rule_name_ids.emplace(rule, static_cast<uint32_t>(_rule_names.size()));
+    if (inserted)
+    {
+        _rule_names.push_back(it->first);
+    }
+    return it->second;
 }
 
-void DDARSolver::add_custom_theorems(const vector<CustomRule> &rules)
+void DDARSolver::insert_application(Theorem thm)
 {
-    CustomTheoremMatcher matcher(_problem, rules, _config);
-    for (auto &theorem : std::move(matcher).take_theorems())
-        insert_application(std::move(theorem));
+    const uint32_t rule_id = intern_rule_name(thm.rule());
+    vector<Proof *> hyps;
+    hyps.reserve(thm.hypotheses().size());
+    for (const auto &stmt : thm.hypotheses())
+    {
+        hyps.push_back(insert_statement(stmt));
+    }
+    vector<Proof *> concs;
+    concs.reserve(thm.conclusions().size());
+    for (const auto &stmt : thm.conclusions())
+    {
+        concs.push_back(insert_statement(stmt));
+    }
+    insert_application(rule_id, hyps, concs);
+}
+
+void DDARSolver::insert_application(uint32_t rule_id, std::span<Proof *const> hyps, std::span<Proof *const> concs)
+{
+    if (hyps.size() > std::numeric_limits<uint16_t>::max() ||
+        concs.size() > std::numeric_limits<uint16_t>::max())
+    {
+        throw std::length_error("Application has too many hypotheses or conclusions");
+    }
+    int32_t max_point_idx = -1;
+    for (Proof *pf : hyps)
+    {
+        max_point_idx = std::max(max_point_idx, pf->max_point_idx());
+    }
+    for (Proof *pf : concs)
+    {
+        max_point_idx = std::max(max_point_idx, pf->max_point_idx());
+    }
+    if (max_point_idx < 0)
+    {
+        max_point_idx = 0;
+    }
+    const size_t proof_offset = _app_proofs.size();
+    _app_proofs.insert(_app_proofs.end(), hyps.begin(), hyps.end());
+    _app_proofs.insert(_app_proofs.end(), concs.begin(), concs.end());
+    _applications.emplace_back(
+        this, rule_id, proof_offset,
+        static_cast<uint16_t>(hyps.size()),
+        static_cast<uint16_t>(concs.size()),
+        max_point_idx);
+}
+
+DDARSolver::~DDARSolver() = default;
+
+void DDARSolver::add_custom_theorems(std::span<const CustomRule> rules,
+                                     const vector<Stmt> &anchor_facts, bool anchor_premises)
+{
+    ScopedDDARTimer _t(g_ddar_profile.custom_match_ms);
+    if (!_custom_matcher)
+        _custom_matcher = std::make_unique<CustomTheoremMatcher>(_problem, _config, this);
+    _custom_matcher->set_require_point(_custom_require_point);
+    _custom_matcher->match_rules(rules, anchor_facts, anchor_premises);
 }
 
 Proof *DDARSolver::insert_statement(const unique_ptr<Statement> &p)
@@ -476,9 +786,14 @@ vector<ReducedEquation *> DDARSolver::insert_equation(const unique_ptr<Statement
 
 void DDARSolver::add_established_equations(Proof *pf)
 {
+    const size_t before_ar = ar_revision();
     _system_dist.add_reduced_equation(pf, "dist");
     _system_distlog.add_reduced_equation(pf, "distlog");
     _system_slope.add_reduced_equation(pf, "slope");
+    if (ar_revision() != before_ar)
+    {
+        pf->mark_contributed_ar();
+    }
     // Snapshot pairs before transferring: proving a replacement can append
     // further statements (and equalities) to _checked_statements recursively.
     vector<pair<Proof *, Proof *>> transfers;

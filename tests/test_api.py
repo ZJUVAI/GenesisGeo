@@ -1,6 +1,6 @@
 """Tests for CSolver light mode and GeometricSolverBuilder API."""
 
-from newclid.api import CSolver, GeometricSolverBuilder
+from newclid.api import CSolver, DDAR, GeometricSolverBuilder
 
 
 class TestCSolverLightMode:
@@ -17,6 +17,25 @@ class TestCSolverLightMode:
             "|para d e f g|ncoll a b c,ncoll a f g,neqangle a d o f a e o g"
         )
         assert CSolver(problem, seed=123, light=True).run(custom_rules=[rule])
+
+    def test_ddar_preserves_degree_construction_premise(self):
+        problem = (
+            "a b = segment a b; c = s_angle b a c 30o; "
+            "d = mirror d b c; e = foot e d a b ? cong d e a c"
+        )
+        solver = CSolver(problem, seed=123, light=True)
+        _, graph = DDAR.run_ddar(
+            solver.problem_name,
+            solver.points,
+            solver.premises,
+            solver.goals,
+            20,
+            solver.config,
+        )
+        assert any(
+            tuple(fact) == ("aconst", "a", "b", "a", "c", "1/6") and reason == "Premise"
+            for fact, _, reason in graph
+        )
 
     def test_light_mode_extracts_points(self):
         solver = CSolver(

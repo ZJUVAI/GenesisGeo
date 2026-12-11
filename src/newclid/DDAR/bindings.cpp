@@ -1,9 +1,11 @@
 #include "type/point.hpp"
 #include "type/slope.hpp"
 #include "matcher.hpp"
+#include "short_matcher.hpp"
 #include "theorem.hpp"
 #include "problem.hpp"
 #include "solver/ddar.hpp"
+#include "profiler.hpp"
 #include <iostream>
 #include <map>
 #include <vector>
@@ -19,6 +21,7 @@
 #include <cmath>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+#include "numerical_filter.hpp"
 
 namespace py = pybind11;
 using namespace std;
@@ -551,7 +554,8 @@ extern "C"
         vector<pair<string, vector<string>>> premises,
         vector<pair<string, vector<string>>> goals,
         int max_level,
-        py::dict config)
+        py::dict config,
+        double timeout_seconds = 0.0)
     {
         // Convert Python dict to C++ map
         map<string, bool> config_map;
@@ -574,6 +578,7 @@ extern "C"
         problem.load_from_data(name, points, premises, goals);
 
         DDARSolver solver(&problem, config_map);
+        solver.set_deadline(timeout_seconds);
         solver.run(max_level);
 
         // 简化前后依赖图分析（循环论证检测 + 依赖数分布对比），
@@ -661,7 +666,8 @@ extern "C"
         vector<pair<string, vector<string>>> goals,
         const vector<CustomRule> &custom_rules,
         int max_level,
-        py::dict config)
+        py::dict config,
+        double timeout_seconds = 0.0)
     {
         // Convert Python dict to C++ map
         map<string, bool> config_map;
@@ -683,13 +689,107 @@ extern "C"
         Problem problem;
         problem.load_from_data(name, points, premises, goals);
 
-        DDARSolver solver(&problem, config_map);
+        auto active_solver = std::make_unique<DDARSolver>(&problem, config_map);
+        active_solver->set_deadline(timeout_seconds);
+        const bool try_builtin = config_map["custom_try_builtin_first"] &&
+                                 !goals.empty() && !custom_rules.empty();
+        if (try_builtin)
+            active_solver->run(max_level);
 
-        // 添加自定义定理
-        if (!custom_rules.empty())
-            solver.add_custom_theorems(custom_rules);
+        const bool combine_anchored = config_map["custom_combine_anchored"] &&
+                                      !goals.empty() && !custom_rules.empty();
+        const bool skip_full_bank = config_map["custom_skip_full_bank"];
+        if (combine_anchored && (!try_builtin || !active_solver->is_solved()) &&
+            !active_solver->deadline_exceeded())
+        {
+            active_solver->add_custom_theorems(custom_rules, goals);
+            if (!premises.empty() && !active_solver->deadline_exceeded())
+                active_solver->add_custom_theorems(custom_rules, premises, true);
+            if (!active_solver->deadline_exceeded())
+                active_solver->run(max_level);
+        }
 
-        solver.run(max_level);
+        const bool try_anchored = config_map["custom_try_anchored"] &&
+                                  !goals.empty() && !custom_rules.empty();
+        if (try_anchored && (!(try_builtin || combine_anchored) || !active_solver->is_solved()) &&
+            !active_solver->deadline_exceeded())
+        {
+            active_solver->add_custom_theorems(custom_rules, goals);
+            if (!active_solver->deadline_exceeded())
+                active_solver->run(max_level);
+        }
+
+        constexpr size_t shortlist_size = 512;
+        bool shortlist_ran = false;
+        const bool try_shortlist = config_map["custom_try_shortlist"] &&
+                                    !goals.empty() && custom_rules.size() > shortlist_size;
+        if (try_shortlist &&
+            (!(try_builtin || combine_anchored || try_anchored) || !active_solver->is_solved()) &&
+            !active_solver->deadline_exceeded())
+        {
+            shortlist_ran = true;
+            active_solver->add_custom_theorems(std::span(custom_rules).first(shortlist_size));
+            if (!active_solver->deadline_exceeded())
+                active_solver->run(std::min(max_level, 12));
+        }
+
+        const bool try_fact_anchored = config_map["custom_try_fact_anchored"] &&
+                                       !goals.empty() && !premises.empty() && !custom_rules.empty();
+        const bool had_first_pass =
+            try_builtin || combine_anchored || try_anchored || try_shortlist;
+        if (try_fact_anchored && (!had_first_pass || !active_solver->is_solved()) &&
+            !active_solver->deadline_exceeded())
+        {
+            active_solver->add_custom_theorems(custom_rules, premises, true);
+            if (!active_solver->deadline_exceeded())
+                active_solver->run(std::min(max_level, 12));
+        }
+
+        if (!skip_full_bank &&
+            ((!had_first_pass && !try_fact_anchored) || !active_solver->is_solved()) &&
+            !active_solver->deadline_exceeded())
+        {
+            const size_t total = custom_rules.size();
+            size_t offset = shortlist_ran ? shortlist_size : 0;
+            if (total > 0 && offset < total)
+            {
+                if (try_shortlist && !goals.empty())
+                {
+                    constexpr size_t kWaves[] = {2048, 8192, 24576};
+                    for (size_t wave_end : kWaves)
+                    {
+                        if (offset < wave_end && wave_end < total &&
+                            !active_solver->is_solved() && !active_solver->deadline_exceeded())
+                        {
+                            active_solver->add_custom_theorems(
+                                std::span(custom_rules).subspan(offset, wave_end - offset));
+                            offset = wave_end;
+                            if (!active_solver->deadline_exceeded())
+                                active_solver->run(max_level);
+                        }
+                    }
+                }
+                if (offset < total && (!try_shortlist || goals.empty() || !active_solver->is_solved()) &&
+                    !active_solver->deadline_exceeded())
+                {
+                    active_solver->add_custom_theorems(
+                        offset > 0 ? std::span(custom_rules).subspan(offset) : std::span(custom_rules));
+                    if (!active_solver->deadline_exceeded())
+                        active_solver->run(max_level);
+                }
+            }
+            else if (total == 0 && !active_solver->deadline_exceeded())
+            {
+                active_solver->run(max_level);
+            }
+        }
+        auto &solver = *active_solver;
+
+        if (config_map["verdict_only"] ||
+            (!solver.is_solved() && config_map["skip_unsolved_export"]))
+        {
+            return make_pair(solver.is_solved(), py::list());
+        }
 
         // 简化前后依赖图分析（循环论证检测 + 依赖数分布对比），
         // 仅在 config 里显式打开 "analyze_ar_simplify" 时执行，避免刷屏。
@@ -728,11 +828,12 @@ extern "C"
         vector<pair<string, vector<string>>> premises,
         vector<pair<string, vector<string>>> goals,
         vector<string> custom_theorem_strings,
-        int max_level, py::dict config)
+        int max_level, py::dict config,
+        double timeout_seconds = 0.0)
     {
         auto rules = parse_custom_theorems(custom_theorem_strings);
         return run_ddar_with_rule_bank(std::move(name), std::move(points), std::move(premises),
-                                      std::move(goals), rules, max_level, config);
+                                      std::move(goals), rules, max_level, config, timeout_seconds);
     }
 
     pair<bool, py::list> run_ddar_with_compiled_theorems(
@@ -741,10 +842,183 @@ extern "C"
         vector<pair<string, vector<string>>> premises,
         vector<pair<string, vector<string>>> goals,
         const CompiledRuleBank &bank,
-        int max_level, py::dict config)
+        int max_level, py::dict config,
+        double timeout_seconds = 0.0)
     {
         return run_ddar_with_rule_bank(std::move(name), std::move(points), std::move(premises),
-                                      std::move(goals), bank.rules, max_level, config);
+                                      std::move(goals), bank.rules, max_level, config, timeout_seconds);
+    }
+
+    pair<bool, int> run_ddar_aux_branches(
+        const string &name,
+        const vector<tuple<string, double, double>> &base_points,
+        const vector<pair<string, vector<string>>> &base_premises,
+        const vector<pair<string, vector<string>>> &goals,
+        const vector<tuple<tuple<string, double, double>, vector<pair<string, vector<string>>>>> &branches,
+        const CompiledRuleBank &bank,
+        int max_level,
+        py::dict config,
+        double timeout_seconds = 0.0)
+    {
+        map<string, bool> config_map;
+        for (auto item : config)
+        {
+            config_map[item.first.cast<string>()] = item.second.cast<bool>();
+        }
+        const auto &custom_rules = bank.rules;
+        const bool try_builtin = config_map["custom_try_builtin_first"] &&
+                                 !goals.empty() && !custom_rules.empty();
+        const bool combine_anchored = config_map["custom_combine_anchored"] &&
+                                      !goals.empty() && !custom_rules.empty();
+        const bool skip_full_bank = config_map["custom_skip_full_bank"];
+        const bool try_anchored = config_map["custom_try_anchored"] &&
+                                  !goals.empty() && !custom_rules.empty();
+        constexpr size_t shortlist_size = 512;
+        const bool try_shortlist = config_map["custom_try_shortlist"] &&
+                                   !goals.empty() && custom_rules.size() > shortlist_size;
+        const bool try_fact_anchored = config_map["custom_try_fact_anchored"] &&
+                                       !goals.empty() && !custom_rules.empty();
+        const bool had_first_pass =
+            try_builtin || combine_anchored || try_anchored || try_shortlist;
+
+        py::gil_scoped_release release;
+        BaseMatcherCache base_cache;
+        std::optional<BaseSolverSnapshot> base_snap;
+        if (branches.size() > 1 && !base_points.empty())
+        {
+            Problem base_problem;
+            {
+                ScopedDDARTimer _t(g_ddar_profile.load_ms);
+                base_problem.load_from_data(name, base_points, base_premises, goals);
+            }
+            Matcher base_matcher(&base_problem, config_map, &base_cache);
+            DDARSolver base_solver(&base_problem, config_map, std::move(base_matcher).take_theorems());
+            const double base_timeout = timeout_seconds > 0.0 ? std::max(timeout_seconds * 4.0, 0.25) : 0.0;
+            base_solver.set_deadline(base_timeout);
+            base_solver.run(max_level);
+            if (!custom_rules.empty() && !base_solver.is_solved() && !base_solver.deadline_exceeded())
+            {
+                base_solver.add_custom_theorems(custom_rules);
+                if (!base_solver.deadline_exceeded())
+                    base_solver.run(max_level);
+            }
+            if (base_solver.is_solved())
+            {
+                return make_pair(true, -1);
+            }
+            if (!base_cache.has_base_eqpoints && !base_solver.deadline_exceeded())
+            {
+                base_snap.emplace(base_solver.capture_snapshot());
+            }
+        }
+
+        vector<tuple<string, double, double>> pts = base_points;
+        pts.emplace_back("", 0.0, 0.0);
+        vector<pair<string, vector<string>>> prems;
+        prems.reserve(base_premises.size() + 8);
+
+        for (size_t idx = 0; idx < branches.size(); ++idx)
+        {
+            pts.back() = std::get<0>(branches[idx]);
+            prems.assign(base_premises.begin(), base_premises.end());
+            const auto &extra = std::get<1>(branches[idx]);
+            prems.insert(prems.end(), extra.begin(), extra.end());
+
+            Problem problem;
+            {
+                ScopedDDARTimer _t(g_ddar_profile.load_ms);
+                problem.load_from_data(name, pts, prems, goals);
+            }
+            const auto &new_pt_tuple = std::get<0>(branches[idx]);
+            const bool use_snap = base_snap.has_value() &&
+                problem.num_points() == base_points.size() + 1 &&
+                problem.point(base_points.size()).name() == std::get<0>(new_pt_tuple);
+            std::unique_ptr<DDARSolver> solver_ptr;
+            if (use_snap)
+            {
+                Matcher inc_matcher(&problem, config_map, base_cache);
+                solver_ptr = std::make_unique<DDARSolver>(
+                    &problem, config_map, *base_snap,
+                    std::move(inc_matcher).take_theorems(),
+                    base_premises.size());
+            }
+            else
+            {
+                solver_ptr = std::make_unique<DDARSolver>(&problem, config_map);
+            }
+            DDARSolver &solver = *solver_ptr;
+            if (use_snap && !custom_rules.empty())
+            {
+                solver.set_custom_require_point(static_cast<int>(base_points.size()));
+            }
+            solver.set_deadline(timeout_seconds);
+
+            if (try_builtin)
+            {
+                if (use_snap)
+                    solver.run_from_point(base_points.size(), std::max(max_level, 12));
+                else
+                    solver.run(max_level);
+            }
+            if (combine_anchored && (!try_builtin || !solver.is_solved()) &&
+                !solver.deadline_exceeded())
+            {
+                solver.add_custom_theorems(custom_rules, goals);
+                if (!prems.empty() && !solver.deadline_exceeded())
+                    solver.add_custom_theorems(custom_rules, prems, true);
+                if (!solver.deadline_exceeded())
+                    solver.run(max_level);
+            }
+            if (try_anchored && (!(try_builtin || combine_anchored) || !solver.is_solved()) &&
+                !solver.deadline_exceeded())
+            {
+                solver.add_custom_theorems(custom_rules, goals);
+                if (!solver.deadline_exceeded())
+                    solver.run(max_level);
+            }
+            bool shortlist_ran = false;
+            if (try_shortlist &&
+                (!(try_builtin || combine_anchored || try_anchored) || !solver.is_solved()) &&
+                !solver.deadline_exceeded())
+            {
+                shortlist_ran = true;
+                solver.add_custom_theorems(std::span(custom_rules).first(shortlist_size));
+                if (!solver.deadline_exceeded())
+                    solver.run(std::min(max_level, 12));
+            }
+            if (try_fact_anchored && !prems.empty() &&
+                (!had_first_pass || !solver.is_solved()) &&
+                !solver.deadline_exceeded())
+            {
+                solver.add_custom_theorems(custom_rules, prems, true);
+                if (!solver.deadline_exceeded())
+                    solver.run(std::min(max_level, 12));
+            }
+            if (!skip_full_bank &&
+                ((!had_first_pass && !try_fact_anchored) || !solver.is_solved()) &&
+                !solver.deadline_exceeded())
+            {
+                if (!custom_rules.empty())
+                {
+                    solver.add_custom_theorems(
+                        shortlist_ran ? std::span(custom_rules).subspan(shortlist_size) : custom_rules);
+                    if (!solver.deadline_exceeded())
+                        solver.run(max_level);
+                }
+                else if (!solver.deadline_exceeded())
+                {
+                    if (use_snap)
+                        solver.run_from_point(base_points.size(), std::max(max_level, 12));
+                    else
+                        solver.run(max_level);
+                }
+            }
+            if (solver.is_solved())
+            {
+                return make_pair(true, static_cast<int>(idx));
+            }
+        }
+        return make_pair(false, -1);
     }
 
     vector<string> get_possible_goals(
@@ -878,11 +1152,24 @@ PYBIND11_MODULE(DDAR, m)
                 const auto &kind=statements[i].first;
                 const auto &args=statements[i].second;
                 if (kind=="diff") {
-                    result[i]=args.size()==2 && !problem.find_point(args[0]).is_close(problem.find_point(args[1]));
+                    if (args.size() == 2) {
+                        const auto &a = problem.find_point(args[0]);
+                        const auto &b = problem.find_point(args[1]);
+                        result[i] = std::isfinite(std::hypot(a.x() - b.x(), a.y() - b.y())) &&
+                                    !a.is_close(b);
+                    }
                 } else if (kind=="angle_defined" || kind=="neqangle") {
                     auto statement=problem.create_statement("eqangle",args);
                     result[i]=statement && statement->check_nondegen() &&
                         (kind=="angle_defined" || !statement->check_equations());
+                } else if (kind=="ncyclic") {
+                    if (args.size() == 4) {
+                        result[i] = eval_ncyclic_guard(
+                            problem.find_point(args[0]),
+                            problem.find_point(args[1]),
+                            problem.find_point(args[2]),
+                            problem.find_point(args[3]));
+                    }
                 } else {
                     auto statement=problem.create_statement(kind,args);
                     result[i]=statement && statement->check_numerically();
@@ -904,13 +1191,19 @@ PYBIND11_MODULE(DDAR, m)
         .def_readwrite("conclusions", &ApplicationInfo::conclusions)
         .def_readwrite("proved_premises", &ApplicationInfo::proved_premises);
 
+    m.def("set_profile", [](bool enabled) {
+        g_ddar_profile.enabled = enabled;
+        if (enabled) g_ddar_profile.reset();
+    }, py::arg("enabled"));
+    m.def("get_profile", []() { return g_ddar_profile.to_map(); });
     m.def("run_ddar", &run_ddar, "Run DDAR with given problem",
           py::arg("name"),
           py::arg("points"),
           py::arg("premises"),
           py::arg("goals"),
           py::arg("max_level"),
-          py::arg("config"));
+          py::arg("config"),
+          py::arg("timeout_seconds") = 0.0);
 
     py::class_<CompiledRuleBank>(m, "CompiledRuleBank")
         .def(py::init<const vector<string> &>())
@@ -919,7 +1212,12 @@ PYBIND11_MODULE(DDAR, m)
           py::arg("rules"), "Compile an immutable rule bank once for repeated problems");
     m.def("run_ddar_with_compiled_theorems", &run_ddar_with_compiled_theorems,
           py::arg("name"), py::arg("points"), py::arg("premises"), py::arg("goals"),
-          py::arg("bank"), py::arg("max_level"), py::arg("config"));
+          py::arg("bank"), py::arg("max_level"), py::arg("config"),
+          py::arg("timeout_seconds") = 0.0);
+    m.def("run_ddar_aux_branches", &run_ddar_aux_branches,
+          py::arg("name"), py::arg("base_points"), py::arg("base_premises"), py::arg("goals"),
+          py::arg("branches"), py::arg("bank"), py::arg("max_level"), py::arg("config"),
+          py::arg("timeout_seconds") = 0.0);
 
     m.def("run_ddar_with_custom_theorems", &run_ddar_with_custom_theorems,
           "Run DDAR with custom theorems",
@@ -929,7 +1227,8 @@ PYBIND11_MODULE(DDAR, m)
           py::arg("goals"),
           py::arg("custom_theorem_strings"),
           py::arg("max_level"),
-          py::arg("config"));
+          py::arg("config"),
+          py::arg("timeout_seconds") = 0.0);
 
     m.def("get_possible_goals", &get_possible_goals,
           "Get all possible goals for a given problem",
@@ -947,4 +1246,55 @@ PYBIND11_MODULE(DDAR, m)
           py::arg("max_level"),
           py::arg("config"),
           py::arg("need_applications") = false);
+
+    m.def("pack_short_fact_key", &pack_short_fact_key,
+          py::arg("pred_id"), py::arg("sym_code"), py::arg("pts"));
+
+    py::class_<ShortTargetOptions>(m, "ShortTargetOptions")
+        .def(py::init<int, int>(), py::arg("num_shapes"), py::arg("num_points"))
+        .def("set_shape_variants", &ShortTargetOptions::set_shape_variants,
+             py::arg("shape_id"), py::arg("arity"), py::arg("variants"), py::arg("distinct_count"))
+        .def("add_shape_variants", &ShortTargetOptions::add_shape_variants,
+             py::arg("shape_id"), py::arg("arity"), py::arg("new_variants"), py::arg("new_distinct_count"))
+        .def("set_known_keys", &ShortTargetOptions::set_known_keys, py::arg("keys"))
+        .def("add_known_key", &ShortTargetOptions::add_known_key, py::arg("key"))
+        .def("has_known_key", &ShortTargetOptions::has_known_key, py::arg("key"));
+
+    py::class_<ShortRuleIndex>(m, "ShortRuleIndex")
+        .def(py::init<int, vector<uint8_t>>(), py::arg("num_shapes"), py::arg("is_premise_shape"))
+        .def("__len__", &ShortRuleIndex::size)
+        .def("add_rule", &ShortRuleIndex::add_rule,
+             py::arg("rank"), py::arg("point_count"), py::arg("num_vars"),
+             py::arg("body_counts"), py::arg("body_lits"), py::arg("head_lits"), py::arg("conclusions"))
+        .def("finalize", &ShortRuleIndex::finalize)
+        .def("select_body_candidates", &ShortRuleIndex::select_body_candidates,
+             py::arg("opts"), py::arg("target_rank"), py::arg("excluded_ranks"), py::arg("candidate_limit"))
+        .def("run_body_candidates", &ShortRuleIndex::run_body_candidates,
+             py::arg("opts"), py::arg("candidates"), py::arg("start_idx"), py::arg("options_changed"),
+             py::arg("failed_at"), py::arg("changed_at"), py::arg("match_budget"))
+        .def("find_head_matches", &ShortRuleIndex::find_head_matches,
+             py::arg("opts"), py::arg("head_shape_id"), py::arg("target_rank"),
+             py::arg("excluded_ranks"), py::arg("start_pos"), py::arg("candidate_limit"),
+             py::arg("match_budget"), py::arg("max_results") = 8);
+
+    py::class_<FastResidualSystem>(m, "FastResidualSystem")
+        .def(py::init<const std::vector<std::pair<std::string, std::vector<int>>> &, int>(),
+             py::arg("specs"), py::arg("n_pts"))
+        .def_property_readonly("empty", &FastResidualSystem::empty)
+        .def_property_readonly("num_rows", &FastResidualSystem::num_rows)
+        .def("eval_batch", &FastResidualSystem::eval_batch, py::arg("x_batch"))
+        .def("jacobian", &FastResidualSystem::jacobian, py::arg("x"), py::arg("fd_step") = 1e-6)
+        .def("gauss_newton_trials", &FastResidualSystem::gauss_newton_trials,
+             py::arg("x0"), py::arg("directions"), py::arg("goal_sys"),
+             py::arg("gn_steps") = 5, py::arg("zero_tol") = 1e-10, py::arg("goal_tol") = 1e-3)
+        .def("search_counterexample_trials", &FastResidualSystem::search_counterexample_trials,
+             py::arg("x0"), py::arg("jac_ret"), py::arg("jac_goal"), py::arg("goal_sys"),
+             py::arg("gauge_basis"), py::arg("nonlinear_directions") = 0, py::arg("skip_linear") = false,
+             py::arg("gn_steps") = 5, py::arg("zero_tol") = 1e-10, py::arg("goal_tol") = 1e-3);
+
+    m.def("find_renamed_covered_indices", &find_renamed_covered_indices,
+          py::call_guard<py::gil_scoped_release>(),
+          py::arg("num_shapes"), py::arg("perms_by_shape"), py::arg("rules"),
+          py::arg("candidate_limit") = 128, py::arg("match_budget") = 2048);
+
 }

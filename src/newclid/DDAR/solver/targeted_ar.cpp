@@ -45,7 +45,7 @@ struct DistanceProduct
 
 void DDARSolver::advance_targeted_ar(const Point &last_point, size_t max_levels)
 {
-    for (size_t i = 0; i < max_levels && !_solved; ++i)
+    for (size_t i = 0; i < max_levels && !_solved && !deadline_exceeded(); ++i)
     {
         if (!run_level(last_point))
         {
@@ -88,7 +88,7 @@ void DDARSolver::run_targeted_ar(size_t max_levels)
             request_proof(missing);
         }
     }
-    while (!_solved)
+    while (!_solved && !deadline_exceeded())
     {
         const auto before = ar_revision();
         if (transfer_perpendicular_equations(requested))
@@ -96,11 +96,11 @@ void DDARSolver::run_targeted_ar(size_t max_levels)
             advance_targeted_ar(points.back(), max_levels);
         }
 
-        if (!_solved && transfer_equal_distance_products(requested))
+        if (!_solved && !deadline_exceeded() && transfer_equal_distance_products(requested))
         {
             advance_targeted_ar(points.back(), max_levels);
         }
-        if (ar_revision() == before)
+        if (deadline_exceeded() || ar_revision() == before)
         {
             break;
         }

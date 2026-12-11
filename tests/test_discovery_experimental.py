@@ -1,5 +1,10 @@
 import json
 
+import pytest
+
+pytest.importorskip("sympy")
+pytest.importorskip("flint")
+
 from newclid.discovery_experimental.certification import certify
 from newclid.discovery_experimental.compression import Rule, compress_rule_bank
 from newclid.discovery_experimental.compression.algebra import reduce_premises

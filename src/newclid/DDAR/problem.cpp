@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <fstream>
@@ -77,9 +78,29 @@ Point &Problem::point(size_t index)
     return _points[index];
 }
 
+const Point &Problem::point(size_t index) const
+{
+    return _points[index];
+}
+
 vector<Point> Problem::points()
 {
     return _points;
+}
+
+const vector<Point> &Problem::points() const
+{
+    return _points;
+}
+
+int Problem::point_index(const Point &pt) const
+{
+    auto it = std::lower_bound(_points.begin(), _points.end(), pt);
+    if (it != _points.end() && *it == pt)
+    {
+        return static_cast<int>(it - _points.begin());
+    }
+    return -1;
 }
 
 string Problem::name()

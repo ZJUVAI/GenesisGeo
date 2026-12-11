@@ -16,7 +16,16 @@ using namespace std;
 Proof::Proof(DDARSolver *solver, std::unique_ptr<Statement> &&p)
     : _solver(solver),
       _statement(move(p)),
-      _dep(nullptr)
+      _dep(nullptr),
+      _max_point_idx(_statement->points().empty() ? -1 : _solver->problem().point_index(_statement->max_point()))
+{
+}
+
+Proof::Proof(DDARSolver *solver, std::unique_ptr<Statement> &&p, int32_t max_point_idx)
+    : _solver(solver),
+      _statement(move(p)),
+      _dep(nullptr),
+      _max_point_idx(max_point_idx)
 {
 }
 
@@ -74,57 +83,83 @@ void Proof::initial()
 
 void Proof::ar(long long depth)
 {
-    if (_state != ProofState::NOT_PROVED)
+    if (_state != ProofState::NOT_PROVED || _no_ar)
     {
         return;
     }
 
-    const size_t revision = _solver->ar_revision();
-    if (_last_ar_revision == revision)
+    if (!_equations_initialized)
     {
-        return;
+        if (_statement->name() == "secant")
+        {
+            _no_ar = true;
+            return;
+        }
+        ensure_equations_initialized();
+        if (_eqn_dist.empty() && _eqn_slope.empty() && _eqn_distlog.empty())
+        {
+            _no_ar = true;
+            return;
+        }
     }
 
-    if (_statement->name() == "secant")
+    if (!_eqn_dist.empty())
     {
-        return;
-    }
-
-    ensure_equations_initialized();
-    for (const auto &req : _eqn_dist)
-    {
-        req->reduce();
-        if (req->is_solved())
+        const size_t rev = _solver->ar_revision_dist();
+        if (_last_rev_dist != rev)
         {
-            _dep = req;
-            set_proved(ProofState::PROVED_AR_DIST);
-            _depth = depth;
-            return;
+            for (const auto &req : _eqn_dist)
+            {
+                req->reduce();
+                if (req->is_solved())
+                {
+                    _dep = req;
+                    set_proved(ProofState::PROVED_AR_DIST);
+                    _depth = depth;
+                    return;
+                }
+            }
+            _last_rev_dist = rev;
         }
     }
-    for (const auto &req : _eqn_slope)
+    if (!_eqn_slope.empty())
     {
-        req->reduce();
-        if (req->is_solved())
+        const size_t rev = _solver->ar_revision_slope();
+        if (_last_rev_slope != rev)
         {
-            _dep = req;
-            set_proved(ProofState::PROVED_AR_SLOPE);
-            _depth = depth;
-            return;
+            for (const auto &req : _eqn_slope)
+            {
+                req->reduce();
+                if (req->is_solved())
+                {
+                    _dep = req;
+                    set_proved(ProofState::PROVED_AR_SLOPE);
+                    _depth = depth;
+                    return;
+                }
+            }
+            _last_rev_slope = rev;
         }
     }
-    for (const auto &req : _eqn_distlog)
+    if (!_eqn_distlog.empty())
     {
-        req->reduce();
-        if (req->is_solved())
+        const size_t rev = _solver->ar_revision_distlog();
+        if (_last_rev_distlog != rev)
         {
-            _dep = req;
-            set_proved(ProofState::PROVED_AR_DISTLOG);
-            _depth = depth;
-            return;
+            for (const auto &req : _eqn_distlog)
+            {
+                req->reduce();
+                if (req->is_solved())
+                {
+                    _dep = req;
+                    set_proved(ProofState::PROVED_AR_DISTLOG);
+                    _depth = depth;
+                    return;
+                }
+            }
+            _last_rev_distlog = rev;
         }
     }
-    _last_ar_revision = revision;
 }
 
 void Proof::set_theorem(size_t index, long long depth)
@@ -170,7 +205,10 @@ vector<Proof *> Proof::get_dependencies() const
     case ProofState::NOT_PROVED:
         return {};
     case ProofState::PROVED_BY_THEOREM:
-        return _solver->applications()[_theoremId].hypotheses();
+    {
+        auto hyps = _solver->applications()[_theoremId].hypotheses();
+        return {hyps.begin(), hyps.end()};
+    }
     case ProofState::PROVED_BY_DOUBLEPOINT:
     case ProofState::PROVED_AR_SIMPLIFIED:
         return _deps;
@@ -195,7 +233,7 @@ string Proof::reason() const
     case ProofState::PROVED_TRIVIAL:
         return "Trivial";
     case ProofState::PROVED_BY_THEOREM:
-        return _solver->applications()[_theoremId].theorem().rule();
+        return _solver->applications()[_theoremId].rule();
     case ProofState::PROVED_AR_DIST:
         return "AR with Dist";
     case ProofState::PROVED_AR_DISTLOG:
