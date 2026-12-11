@@ -1,0 +1,58 @@
+translated_imo_2000_p1
+a b = segment a b; c = on_tline c a a b; d = on_tline d b b a; e = on_circle e c a, on_circle e d b; f = on_circle f c a, on_circle f d b; g = on_pline g e a b, on_circle g c a; h = on_pline h e a b, on_circle h d b; i = on_line i a g, on_line i b h; j = on_line j a f, on_line j g h; k = on_line k b f, on_line k g h ? cong i j i k
+translated_imo_2000_p6
+a b c = triangle a b c; d = orthocenter d a b c; e f g h = incenter2 e f g h a b c; i = foot i a b c; j = foot j b c a; k = foot k c a b; l = reflect l i e f; m = reflect m j e f; n = reflect n j f g; o = reflect o k f g; p = on_line p l m, on_line p n o; q = on_line q a h, on_line q e i ? cong h p h e
+translated_imo_2002_p2a
+a b = segment a b; c = midpoint c a b; d = on_circle d c a; e = on_circle e c a, on_bline e d a; f = on_bline f c d, on_circle f c a; g = on_bline g c d, on_circle g c a; h = on_pline h c d e, on_line h d b ? eqangle f b f h f h f g
+translated_imo_2002_p2b
+a b = segment a b; c = midpoint c a b; d = on_circle d c a; e = on_circle e c a, on_bline e d a; f = on_bline f c d, on_circle f c a; g = on_bline g c d, on_circle g c a; h = on_pline h c d e, on_line h d b ? eqangle b f b h b h b g
+translated_imo_2003_p4
+a b c = triangle a b c; d = circle d a b c; e = on_circle e d a, on_bline e c a; f = on_circle f d a, on_bline f c a; g = on_line g b e, on_line g a c; h = on_line h f g, on_circle h d a; i = foot i h b c; j = foot j h c a; k = foot k h a b ? cong i j j k
+translated_imo_2004_p1
+a b c = triangle a b c; d = midpoint d b c; e = on_circle e d b, on_line e a b; f = on_circle f d b, on_line f a c; g = angle_bisector g b a c, angle_bisector g e d f; h = circle h b e g; i = circle i c f g; j = on_circle j h g, on_circle j i g; k = on_line k c e, on_bline k e c; l = on_circum l d e g, on_tline l e e g ? coll j b c
+translated_imo_2004_p5
+a b c = triangle a b c; d = circle d a b c; e = on_circle e d a; f = on_aline f b c a b e, on_aline f e c a e b ? cong a f c f
+translated_imo_2005_p5
+a b c = triangle a b c; d = eqdistance d a b c; e = on_line e b c; f = on_line f a d, eqdistance f d e b; g = on_line g a c, on_line g b d; h = on_line h e f, on_line h b d; i = on_line i e f, on_line i a c; j = circle j a g d; k = circle k b g c; l = on_circle l j g, on_circle l k g ? cyclic g h i l
+translated_imo_2007_p4
+a b c = triangle a b c; d = circle d a b c; e = on_circle e d a, on_bline e a b; f = midpoint f c a; g = midpoint g c b; h = on_line h d g, on_line h c e; i = on_line i d f, on_line i c e; j = foot j f c e; k = foot k g c e ? eqratio g k f j e i e h
+translated_imo_2008_p1a
+a b c = triangle a b c; d = orthocenter d a b c; e = midpoint e b c; f = midpoint f a c; g = midpoint g a b; h = on_circle h e d, on_line h b c; i = on_circle i e d, on_line i b c; j = on_circle j f d, on_line j c a; k = on_circle k f d, on_line k c a; l = on_circle l g d, on_line l a b; m = on_circle m g d, on_line m a b; n = on_line n c k, on_line n b d ? cyclic l m j k
+translated_imo_2008_p1b
+a b c = triangle a b c; d = orthocenter d a b c; e = midpoint e b c; f = midpoint f a c; g = midpoint g a b; h = on_circle h e d, on_line h b c; i = on_circle i e d, on_line i b c; j = on_circle j f d, on_line j c a; k = on_circle k f d, on_line k c a; l = on_circle l g d, on_line l a b; m = on_circle m g d, on_line m a b; n = on_line n h i, on_bline n i h; o = on_dia o i d, on_dia o n d; p = on_circum p a b c, on_circum p d i o; q = on_bline q j i, on_bline q i h ? cyclic l m j h
+translated_imo_2008_p6
+a@0.992_-0.026 b@-0.20137936657776320_-0.25069762161365540 c@-0.56805694477150240_-0.98235525468013660 = triangle a b c; d = circle d a b c; e@1.38180098460077552_-0.27768007873975104 = on_circle e d a; f = on_tline f c d c, on_tline f a d a; g = on_tline g c d c, on_tline g e d e; h = on_tline h b d b, on_tline h e d e; i = on_tline i a d a, on_tline i b d b; j = incenter j f g h; k = incenter k f h i; l = foot l j f h; m = foot m k f h; n o p q = cc_tangent n o p q j l k m; r = on_line r n o, on_line r p q; s = on_line s a b, on_line s d f; t = on_line t d k; u = on_tline u d f k, on_line u f k; v = on_line v a d, on_line v f k ? cong d r d a
+translated_imo_2009_p2
+a b c = triangle a b c; d = circle d a b c; e = on_tline e a d a; f = mirror f e a; g = mirror g f c; h = mirror h e b; i = on_line i g e, on_line i h f; j = circle j i g h ? cong j f j e
+translated_imo_2010_p2
+a b c = triangle a b c; d = circle d a b c; e = incenter e a b c; f = on_line f a e, on_circle f d a; g = on_line g b c; h = on_aline h a c b a g, on_circle h d a; i = midpoint i e g; j = on_line j f i, on_line j h e; k = on_circum k a b c, on_line k a h; l = on_circum l a c h, on_line l b c; m = on_circum m c e h, on_line m a e; n = on_circum n b c e, on_line n a e ? cong d a d j
+translated_imo_2010_p4
+a b c = iso_triangle a b c; d = on_tline d b a b; e = on_circle e d b; f = on_circle f d b, on_line f a e; g = on_line g b c, on_circle g d b; h = on_line h f c, on_circle h d b; i = on_line i e c, on_circle i d b ? cong g i g h
+translated_imo_2011_p6
+a b c = triangle a b c; d = circle d a b c; e = on_circle e d a; f = on_tline f e d e; g = reflect g e b c; h = reflect h e c a; i = reflect i e a b; j = reflect j f b c; k = reflect k f c a; l = reflect l f a b; m = on_line m h k, on_line m i l; n = on_line n g j, on_line n i l; o = on_line o g j, on_line o h k; p = circle p m n o; q = on_circle q d a, on_circle q p m; r = on_line r c d, on_circle r d c; s = on_line s a c, on_line s b d; t = on_circum t a b r, on_line t a d; u = on_circum u a c e, on_circum u a h i ? coll q d p
+translated_imo_2012_p1
+a b c = triangle a b c; d e f g = excenter2 d e f g a b c; h = on_line h d e, on_line h b g; i = on_line i d f, on_line i c g; j = on_line j h a, on_line j b c; k = on_line k i a, on_line k c b ? cong d j d k
+translated_imo_2012_p5
+a b c = r_triangle a b c; d = foot d a b c; e = on_line e a d; f = on_line f b e, on_circle f c a; g = on_line g c e, on_circle g b a; h = on_line h b g, on_line h c f; i = on_line i b e, on_circle i c a; j = on_line j c g, on_pline j a b e; k = on_circum k c d i, on_line k a d ? cong h f h g
+translated_imo_2013_p4
+a b c = triangle a b c; d = orthocenter d a b c; e = on_line e d b, on_line e a c; f = on_line f d c, on_line f a b; g = on_line g b c; h = circle h b f g; i = circle i c e g; j = on_line j h g, on_circle j h g; k = on_line k i g, on_circle k i g ? coll j d k
+translated_imo_2014_p4
+a b c = triangle a b c; d = on_line d b c, on_aline d a b b c a; e = on_line e b c, on_aline e a c c b a; f = mirror f a d; g = mirror g a e; h = on_line h b f, on_line h c g; i = circle i a b c ? cong i h i a
+translated_imo_2015_p3
+a b c = triangle a b c; d = orthocenter d a b c; e = on_line e d a, on_line e b c; f = midpoint f b c; g = circle g a b c; h = on_dia h a d, on_circle h g a; i = on_dia i d h, on_circle i g a; j = circle j i h d; k = circle k e i f; l = on_circle l d b, on_circle l i b; m = on_dia m d c, on_line m b d ? coll j k i
+translated_imo_2015_p4
+a b c = triangle a b c; d = circle d a b c; e = on_line e b c; f = on_line f b c, on_circle f a e; g = on_circle g d a, on_circle g a e; h = on_circle h d a, on_circle h a e; i = circle i g b e; j = circle j h c f; k = on_circle k i b, on_line k a b; l = on_circle l j c, on_line l a c; m = on_line m g k, on_line m l h ? coll m d a
+translated_imo_2016_p1
+a b c = triangle a b c; d = angle_bisector d b a c, on_bline d a b; e = on_tline e b d b, on_line e a d; f = on_line f a c, on_bline f a e; g = angle_mirror g e a f, on_bline g a f; h = midpoint h e d; i = parallelogram g a h i; j = on_line j d i, on_line j g h ? coll j b f
+translated_imo_2017_p4
+a b = segment a b; c = mirror c a b; d = on_bline d a b; e = on_circle e d b; f = circle f e b c; g = on_tline g a d a, on_circle g f b; h = on_tline h a d a, on_circle h f b; i = on_line i e g, on_circle i d b ? perp i c f c
+translated_imo_2018_p1
+a b c = triangle a b c; d = circle d a b c; e = on_line e a b; f = on_line f a c, on_circle f a e; g = on_bline g b e, on_circle g d a; h = on_bline h f c, on_circle h d a; i = on_circle i d c, on_circle i h c; j = on_circle j b g, on_circle j d g; k = on_circle k d b, on_circle k g b ? para e f g h
+translated_imo_2019_p2
+a b c = triangle; d = on_line b c; e = on_line a c; f = on_line a d; g = on_line b e, on_pline f a b; h = on_line f e, eqangle3 f c a b c; i = on_line g d, eqangle3 c g b c a; j = on_line j d g, on_line j c h; k = on_line k c i, on_line k d f; l = on_circum l f g h, on_line l b e; m = on_circum m f g h, on_line m a d ? cyclic f g h i
+translated_imo_2019_p6
+a b c = triangle a b c; d e f g = incenter2 d e f g a b c; h = on_tline h d e f, on_circle h g d; i = on_line i h a, on_circle i g d; j = circle j i c e; k = circle k i b f; l = on_circle l j i, on_circle l k i; m = on_line m i l, on_line m g d; n = on_tline n d e f, on_circle n g d; o = on_tline o a c g, on_line o c g ? perp a m a g
+translated_imo_2020_p1
+a b c = triangle a b c; d = angle_bisector a c b; e = angle_bisector a b c; f = on_aline f b a b c d; g = on_aline g a b a b f; h = on_aline h a g a c b, on_line b f; i = on_aline i c a c b e; j = on_aline j a c a c i; k = on_aline k a j a b c, on_line c i; l = angle_bisector b h a, angle_bisector a k c; m = on_bline m c b; n = on_bline n c b, on_bline n c a ? cong l b l c
+translated_imo_2022_p4
+a b = segment; c = free; d = eqdistance c a b; e = on_bline a c, on_bline b d; f = eqangle2 a e d; g = on_line f a, on_line b c; h = on_line f a, on_line b e; i = on_line f d, on_line b c; j = on_line f d, on_line c e ? cyclic g h i j

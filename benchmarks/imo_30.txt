@@ -29,7 +29,7 @@ a b c = triangle a b c; o = circle o a b c; i = incenter i a b c; d = on_line d 
 translated_imo_2010_p4
 s c p = iso_triangle s c p; o = on_tline o c s c; a = on_circle a o c; b = on_circle b o c, on_line b s a; m = on_line m c p, on_circle m o c; l = on_line l b p, on_circle l o c; k = on_line k a p, on_circle k o c ? cong m k m l
 translated_imo_2011_p6
-a b c = triangle a b c; o = circle o a b c; p = on_circle p o a; q = on_tline q p o p; p1 = reflect p1 p b c; p2 = reflect p2 p c a; p3 = reflect p3 p a b; q1 = reflect q1 q b c; q2 = reflect q2 q c a; q3 = reflect q3 q a b; a1 = on_line a1 p2 q2, on_line a1 p3 q3; b1 = on_line b1 p1 q1, on_line b1 p3 q3; c1 = on_line c1 p1 q1, on_line c1 p2 q2; o1 = circle o1 a1 b1 c1; x = on_circle x o a, on_circle x o1 a1 ? coll x o o1
+a b c = triangle a b c; o = circle o a b c; p = on_circle p o a; q = on_tline q p o p; p1 = reflect p1 p b c; p2 = reflect p2 p c a; p3 = reflect p3 p a b; q1 = reflect q1 q b c; q2 = reflect q2 q c a; q3 = reflect q3 q a b; a1 = on_line a1 p2 q2, on_line a1 p3 q3; b1 = on_line b1 p1 q1, on_line b1 p3 q3; c1 = on_line c1 p1 q1, on_line c1 p2 q2; o1 = circle o1 a1 b1 c1; x = on_circle x o a, on_line x o o1 ? cong o1 a1 o1 x
 translated_imo_2012_p1
 a b c = triangle a b c; m l k j = excenter2 m l k j a b c; f = on_line f m l, on_line f b j; g = on_line g m k, on_line g c j; s = on_line s f a, on_line s b c; t = on_line t g a, on_line t c b ? cong m s m t
 translated_imo_2012_p5
@@ -45,7 +45,7 @@ a b c = triangle a b c; o = circle o a b c; d = on_line d b c; e = on_line e b c
 translated_imo_2016_p1
 a b z = triangle a b z; f = angle_bisector f b a z, on_bline f a b; c = on_tline c b f b, on_line c a f; d = on_line d a z, on_bline d a c; e = angle_mirror e c a d, on_bline e a d; m = midpoint m c f; x = parallelogram e a m x; y = on_line y f x, on_line y e m ? coll y b d
 translated_imo_2017_p4
-r s = segment r s; t = mirror t r s; o = on_bline o r s; j = on_circle j o s; o1 = circle o1 j s t; a = on_tline a r o r, on_circle a o1 s; b = on_tline b r o r, on_circle b o1 s; k = on_line k j a, on_circle k o s ? perp k t o1 t
+r@-0.0518570664939146_0.1108417810933329 s@0.9530891621277819_0.5345995241270556 = segment r s; t = mirror t r s; o@0.7256715211300057_-0.3295764796825131 = on_bline o r s; j@0.4475195889112767_0.5196292972645451 = on_circle j o s; o1 = circle o1 j s t; a = on_tline a r o r, on_circle a o1 s; b = on_tline b r o r, on_circle b o1 s; k = on_line k j a, on_circle k o s ? perp k t o1 t
 translated_imo_2018_p1
 a b c = triangle a b c; o = circle o a b c; d = on_line d a b; e = on_line e a c, on_circle e a d; f = on_bline f b d, on_circle f o a; g = on_bline g e c, on_circle g o a ? para d e f g
 translated_imo_2019_p2

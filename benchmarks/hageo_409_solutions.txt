@@ -1,0 +1,606 @@
+1995USAMOp3
+a b c = triangle a b c; d = circumcenter d a b c; e = midpoint e b c; f = midpoint f a c; g = midpoint g a b; h = on_line h d e, on_aline h a d d e a; i = on_line i d f, on_aline i b d d f b; j = on_line j d g, on_aline j c d d g c; k = on_line k a h, on_line k b i; l = on_line l a h, on_line l b d; m = on_line m c j, on_line m d g; n = on_line n c j, on_line n f g; o = on_line o b i, on_line o f g ? coll k c j
+1999USAMOp6
+a b c d = iso_trapezoid a b c d; e = incenter e b c d; f = foot f e c d; g = angle_bisector g d a c, on_tline g f c d; h = circumcenter h a c g; i = on_line i c d, on_circle i h a; j = on_circum j a b c, on_line j a g; k = on_line k a d, on_line k b c ? cong a g g i
+20**_11thXueErSiMO
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e b c, angle_bisector e b a c; f = on_line f a e; g = on_line g b f, on_line g a c; h = on_line h c f, on_line h a b; i = on_line i g h, on_tline i a d a; j = on_circum j a g h, on_line j a b; k = on_circum k a h i, on_line k a c; l = on_circum l a g i, on_line l b f; m = on_circum m a f k, on_line m b f ? para f i b c
+2000USATSTp2
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = foot f e a b; g = foot g e c d; h = midpoint h a d; i = midpoint i b c; j = on_line j b d, on_bline j d b ? perp f g h i
+2003CHNGaoLian
+a = free a; b = free b; c = free c; d e = tangent d e c a b; f = on_circle f a b; g = on_line g c f, on_circle g a b; h = on_line h f g, on_aline h d g f e c ? eqangle g e e h c d d f
+2003USATSTp6
+a b c = triangle a b c; d = foot d a b c; e = foot e b a c; f = foot f c a b; g = incenter g a b c; h = foot h g b c; i = foot i g a c; j = foot j g a b; k = on_line k d e, on_circle k d h; l = on_line l e f, on_circle l e i; m = on_line m f d, on_circle m f j; n = circumcenter n h k i; o = circumcenter o i l j; p = circumcenter p j m h; q = on_circle q n h, on_circle q o i; r = on_line r d i, on_circle r d i; s = on_line s a g, on_line s b e ? cong q p j p
+2004CTSTp1
+a b c = triangle a b c; d = midpoint d a b; e = midpoint e a c; f = foot f a b c; g = on_line g b c; h = on_circle h d a, on_pline h g a c; i = on_circle i e a, on_pline i g a b; j = on_circle j e a, on_pline j g a b; k = on_circum k a g i, on_line k b c; l = on_circum l a g j, on_line l b c; m = on_circum m f g j, on_line m a j ? cyclic g h i f
+2004CTSTp22
+a b c = triangle a b c; d = on_line d c a; e = on_line e a b, on_pline e d b c; f = on_line f b c; g = on_line g b c; h = on_line h a c, on_pline h g f d; i = on_line i a b, on_pline i g f e; j = on_aline j b c f d e, on_aline j c b f e d; k = on_line k h i, on_line k d e; l = on_line l c j, on_line l d e; m = on_line m c e, on_bline m e c; n = on_pline n h b i, on_pline n e c g ? coll j g k
+2005CHNSouthEastMOp2
+a = free a; b = free b; c = free c; d = on_tline d c a c; e f = tangent e f d a b; g = on_line g e f, on_line g a c; h = foot h c d f; i = foot i c d e; j = midpoint j g c; k = on_circum k d h i, on_line k a c; l = on_circum l a e j, on_line l d e ? coll j h i
+2005CHNWesternMOp2
+a b c = iso_triangle a b c; d = on_tline d b a b, on_tline d c a c; e = on_circle e a b; f = on_line f d e, on_circle f a b; g = on_line g b e, on_pline g c d b; h = on_line h b f, on_pline h c d b ? cong c g c h
+2005CTSTp1
+a b c = triangle a b c; d = free d; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = foot h a b d; i = foot i a c d; j = on_line j h f, on_line j b c ? coll j i g
+2005CTSTp19
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f a c, on_line f b d; g = on_bline g f b; h = on_bline h f a; i = on_circle i g f, on_circle i h f; j = on_circle j g f, on_circle j e a; k = on_circle k h f, on_circle k e a; l = on_line l f i, on_line l c j ? coll l d k
+2005USAMOp3
+a b c = triangle a b c; d = on_line d b c; e = on_line e b c; f = on_circum f a d b, on_pline f e c a; g = on_circum g a d c, on_pline g e b a; h = on_line h a c, on_line h d f; i = on_line i a c, on_line i d f; j = on_line j a c, on_line j d e; k = on_circum k a d i, on_line k a g ? cyclic g f d e
+2006CGMOp2
+a b c d = quadrangle a b c d; e = on_line e a c, on_line e b d; f = circumcenter f e a d; g = circumcenter g e b c; h = on_circle h f e, on_circle h g e; i = circumcenter i e a b; j = on_line j e h, on_circle j i e; k = circumcenter k e c d; l = on_line l e h, on_circle l k e ? midp h l j
+2006CTSTp19
+a b c = triangle a b c; d = circumcenter d a b c; e = orthocenter e a b c; f = on_circum f a b c; g = on_circum g a b c, on_pline g b a f; h = on_circum h a b c, on_pline h c a f; i = reflect i f b c; j = reflect j g c a; k = reflect k h a b ? cyclic i j k e
+2006CTSTp5
+a b c = triangle a b c; d = circumcenter d a b c; e = free e; f = on_line f a e, on_circle f d a; g = on_line g b e, on_circle g d a; h = on_line h c e, on_circle h d a; i = midpoint i b c; j = midpoint j c a; k = midpoint k a b; l = mirror l f i; m = mirror m g j; n = mirror n h k; o = orthocenter o a b c; p = on_circum p a b o, on_circum p a d f; q = on_bline q o a, on_bline q o b; r = on_circum r a d f, on_circum r b c d; s = on_circum s a d f, on_circum s b d g ? cyclic o l m n
+2006CTSTp7
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f a c, on_line f b d; g = circumcenter g e a b; h = circumcenter h e b c; i = circumcenter i e c d; j = circumcenter j e d a; k = on_line k g i, on_line k h j; l = on_circle l e k, on_circle l h k; m = on_circle m k e, on_circle m h e; n = on_circle n i e, on_circle n k e ? coll e f k
+2006G4
+a b c = triangle a b c; d = on_line d a c, eqdistance d b b a; e = incenter e a b c; f = foot f e a b; g = foot g e a c; h = incenter h b c d; i = on_line i f g, on_line i a h; j = on_line j a e, on_line j b d; k = on_line k a b, on_line k c e; l = on_line l a e, on_circle l f a ? midp i a h
+2006USATSTp6
+a b c = triangle a b c; d = on_circle d a b; e = on_circle e a c, on_aline e a c b a d; f = on_line f b e, on_line f c d; g = circumcenter g b c f; h = on_circle h a e, on_circle h g e; i = on_circle i a c, on_aline i a c b a d; j = on_circle j a e, on_circle j c e ? perp a g d e
+2007CHNSouthEastMOp2
+a b = segment a b; c = midpoint c a b; d = on_circle d c a; e = on_circle e c a; f = on_line f d e, on_tline f b c b; g = on_line g d a, on_line g f c; h = on_line h a e, on_line h f c; i = on_circum i a b h, on_line i d e; j = on_circum j a g h, on_line j b e; k = on_circum k a b h, on_line k c h ? cong c g c h
+2007USATSTp1
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e = on_circle e c a; f = on_line f e a, on_circle f d b; g = on_circle g d b; h = on_line h a g, on_circle h c a; i = on_line i f g, on_line i e h; j = on_circle j c a, on_pline j a f g ? coll b i j
+2008ARMOg10p6
+a b c = triangle a b c; d = foot d a b c; e = foot e c a b; f = orthocenter f a b c; g = circumcenter g a b c; h = midpoint h a c; i = on_line i b g, on_line i a c; j = on_line j b f, on_line j d e; k = on_line k b g, on_circle k g b ? para f h i j
+2008ARMOg9p3
+a b c = triangle a b c; d = orthocenter d a b c; e f g h = centroid e f g h a b c; i = on_tline i b b h, on_tline i c c h; j = on_tline j c c h, on_tline j a a h; k = on_tline k a a h, on_tline k b b h; l m n o = centroid l m n o i j k; p = on_tline p b k n, on_line p k n; q = on_line q e h, on_circle q e h; r = on_line r b h, on_circle r h b ? coll o h d
+2008AsiaPacificMOp3
+a b c = triangle a b c; d = circumcenter d a b c; e = on_bline e a c; f = on_line f b c, on_circle f e a; g = on_line g b a, on_circle g e a; h = on_line h a f, on_circum h a b c; i = on_line i c g, on_circum i a b c; j = on_line j f g, on_tline j a d a; k = on_line k f g, on_tline k c d c; l = on_line l j i, on_line l k h; m = on_line m a c, on_line m b d; n = on_circum n a c f, on_line n a j; o = on_circum o a b c, on_line o b d ? cyclic a b c l
+2008CHNSouthEastMOp3
+a b c = triangle a b c; d = on_line d a c, angle_bisector d a b c; e = foot e a b d; f = foot f c b d; g = midpoint g a c; h = midpoint h b c; i = circumcenter i f e g; j = on_line j a c, on_circle j i f ? cyclic i j h g
+2008CHNSouthEastMOp6
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = midpoint g a b; h = midpoint h a c; i = on_line i g h, on_line i b d ? coll e f i
+2008CTSTp13
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circum e a b c, on_bline e a c; f = on_circum f a b c, on_bline f a b; g = midpoint g e f; h = on_circum h a b c; i = incenter i a b c; j = incenter j a b h; k = incenter k a c h; l = circumcenter l h j k; m = on_circum m h j k, on_circum m a b c; n = on_bline n k j, on_bline n k h; o = on_tline o n j k, on_line o j k ? coll g i m
+2008CTSTp19
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = on_line f a e, on_circle f d e; g = on_line g a e, on_circle g c e; h = on_line h c g, on_line h b f; i = angle_bisector i b c a, on_dia i c a; j = on_tline j d a c, on_line j a c; k = on_tline k e b d, on_line k b d; l = on_tline l d a b, on_line l a b ? cong c g g h
+2008CTSTp4
+a b c = triangle a b c; d = on_line d b c; e = on_line e a c; f = on_line f a b, on_line f d e; g = circumcenter g a e f; h = circumcenter h b f d; i = circumcenter i c d e; j = orthocenter j g h i; k = on_line k a b, on_bline k b a; l = on_line l a g, on_line l d e; m = on_circle m g f, on_circle m h f ? coll d e j
+2008CTSTp7
+a b c = triangle a b c; d = free d; e = on_aline e a c b a d, on_aline e b a c b d; f = circumcenter f e b c; g = circumcenter g e c a; h = circumcenter h e a b; i = circumcenter i d b c; j = circumcenter j d c a; k = circumcenter k d a b; l = circumcenter l f g h; m = circumcenter m i j k; n = on_bline n j i, on_bline n i g; o = on_line o g m, on_circle o m g; p = on_bline p k i, on_bline p i h ? para l m e d
+2008USAMOp2
+a b c = triangle a b c; d = midpoint d b c; e = midpoint e c a; f = midpoint f a b; g = on_bline g a b, on_line g a d; h = on_bline h a c, on_line h a d; i = on_line i b g, on_line i c h; j = on_circum j a b h, on_line j a d; k = on_circum k a c h, on_line k a b; l = on_line l b g, on_circle l g b ? cyclic a e i f
+2009ARMOg11p7
+a b c = triangle a b c; d = parallelogram a b c d; e = on_line e a b; f = on_line f b c; g = on_line g a f, on_line g c e; h = on_circum h a e g, on_circum h c f g ? eqangle g d d a a b b h
+2009ARMOg9p2
+a b c = triangle a b c; d = on_line d a c, angle_bisector d a b c; e = circumcenter e a b c; f = on_line f b d, on_circle f e a; g = on_circle g e a, on_dia g d f; h = midpoint h a c; i = reflect i g b d ? coll b i h
+2009CGMOp2
+a b c = r_triangle a b c; d = midpoint d b c; e = on_circle e d a; f = on_line f c e, on_aline f a c c a e; g = on_line g b f, on_circle g d a; h = circumcenter h g e f ? coll a c h
+2009CTSTp19
+a b c = triangle a b c; d = on_line d b c, on_aline d a c c b a; e = on_line e a b; f = circumcenter f b d e; g = on_line g a d, on_circle g f b; h = on_line h b g, on_line h d e; i = midpoint i a h; j = on_line j a c, on_circle j c a; k = on_pline k b a f, eqdistance k b a f; l = eqdistance l f g b, on_line l f g; m = on_line m a f, on_circle m c a ? perp c i a f
+2009G4
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circle e d a; f = on_line f a c, on_line f b e; g = on_line g a e, on_line g b c; h = midpoint h a b; i = midpoint i c e; j = circumcenter j f h i; k = on_line k a b, on_line k c d; l = on_pline l e b c, on_pline l c b e; m = on_line m a l, on_line m b c ? perp j f f g
+2009G8
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circle e d a; f = on_tline f a d a, on_tline f b d b; g = on_tline g b d b, on_tline g c d c; h = on_tline h c d c, on_tline h e d e; i = on_tline i a d a, on_tline i e d e; j = on_line j g h; k = on_line k f j, on_line k h i; l = incenter l f g j; m = incenter m j k h; n = incenter n k i f; o = orthocenter o l m n; p = on_circum p a b f, on_line p a d; q = on_circum q h i l, on_line q d l; r = on_circum r d f g, on_line r f j; s = on_circum s d f l, on_line s d i ? coll o f j
+2010ARMOg10p3
+a b c = triangle a b c; d = circumcenter d a b c; e = foot e a b c; f = on_line f a e, on_tline f d a b; g = on_line g a e, on_tline g d a c; h = midpoint h b c; i = circumcenter i d f g; j = on_dia j g c, on_dia j d c ? eqangle b a a i h a a c
+2010ARMOg10p6
+a b c = triangle a b c; d = angle_bisector d b a c; e = on_line e c d, on_circum e a b c; f = on_tline f d c e, on_bline f a d; g = on_line g a b, on_circle g f a; h = on_circle h f a, on_circum h a b c ? coll g h e
+2010ARMOg11p3
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f a c, on_line f b d; g = on_bline g a b, on_circle g e a; h = on_bline h b c, on_circle h e a; i = on_bline i c d, on_circle i e a; j = on_bline j d a, on_circle j e a; k = incenter k a b f; l = incenter l b c f; m = incenter m c d f; n = incenter n d a f; o = on_line o g k, on_line o h l ? coll o i m
+2010AsiaPacificMOp1
+a b c = triangle a b c; d = circumcenter d a b c; e = circumcenter e d b c; f = on_line f a b, on_circle f e d; g = on_line g a c, on_circle g e d; h = mirror h d e ? para a f h g
+2010AsiaPacificMOp4
+a b c = triangle a b c; d = circumcenter d a b c; e = orthocenter e a b c; f = circumcenter f a e c; g = on_line g a b, on_circle g f a; h = circumcenter h a e b; i = on_line i a c, on_circle i h a; j = circumcenter j g i e ? coll j d e
+2010CGMOp2
+a b c = iso_triangle a b c; d = midpoint d b c; e = on_tline e c a b, on_circle e b d; f = midpoint f b e; g = circumcenter g a b d; h = on_circle h g a, on_tline h f b e; i = on_circle i g a, on_tline i f b e; j = on_circum j a b i, on_line j b e ? perp e d h d
+2010CHNWesternMOp2
+a b = segment a b; c = midpoint c a b; d = on_circle d c a; e = on_circle e c a; f = on_tline f d c d, on_tline f e c e; g = on_line g a e, on_line g b d; h = on_line h f g, on_line h a b ? cyclic f d h e
+2010CHNWesternMOp6
+a b c = r_triangle a b c; d = on_circle d c a; e = on_line e b a, on_tline e d c d; f = on_line f c d, on_tline f a b c; g = on_line g b f, on_line g e d; h = on_line h e d, on_pline h b c g; i = on_circum i a b c, on_line i c d; j = on_line j b c, on_line j d e ? midp g d h
+2010CTSTp19
+a b c = triangle a b c; d = midpoint d b c; e = on_aline e a c b a d; f = circumcenter f a b c; g = circumcenter g a b e; h = circumcenter h a c e; i = midpoint i g h; j = on_circum j c e h, on_line j a e; k = on_circum k a c d, on_line k a b ? coll a f i
+2010G1
+a b c = triangle a b c; d = foot d a b c; e = foot e b a c; f = foot f c a b; g = circumcenter g a b c; h = on_line h e f, on_circle h g a; i = on_line i b h, on_line i d f ? cong a h a i
+2011ARMOg10p6
+a b c = triangle a b c; d = foot d b a c; e = foot e c a b; f = on_line f b d; g = on_line g c e, on_tline g a a f; h = foot h a f g ? perp b h h c
+2011ARMOg11p2
+a b c = triangle a b c; d = parallelogram a b c d; e = on_line e b c; f = circumcenter f a b e; g = circumcenter g d a e; h = circumcenter h c d e; i = orthocenter i f g h ? coll a d i
+2011ARMOg11p8
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circle e d a, on_bline e a c; f = midpoint f a c; g = incenter g a b f; h = incenter h c b f; i = on_bline i c a, on_bline i d a; j = on_circum j a b c, on_line j a g; k = on_circum k a d f, on_line k f g; l = on_circum l a e g, on_line l f g ? cyclic g h b e
+2011ARMOg9p2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_bline e b d; f = on_line f b c, on_circle f e b; g = on_line g b a, on_circle g e b; h = orthocenter h f d g ? coll a c h
+2011AsiaPacificMOp3
+a b c = ieq_triangle a b c; d = on_circle d a b; e = on_line e d c, angle_bisector e d b c; f = on_line f d c, on_tline f b b e; g = on_line g d b, angle_bisector g d c b; h = on_line h d b, on_tline h c c g; i = midpoint i e f; j = midpoint j g h; k = on_circle k i e, on_circle k j g ? perp b k c k
+2011BalkanMOp1
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = midpoint f a b; g = midpoint g c d; h = on_pline h g a b; i = foot i e g h; j = foot j e c d ? perp e f i j
+2011CHNSouthEastMOp4
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e a b; f = on_line f a c, on_line f d e; g = midpoint g f b; h = midpoint h e c; i = midpoint i b e; j = midpoint j d e; k = on_circle k d c, on_circle k h c; l = on_circle l d k, on_circle l e k ? eqangle h d d g c a a b
+2011CHNWesternMOp7
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = midpoint h b c; i = foot i a b c; j = on_line j a d, on_line j e f; k = on_line k a d, on_line k e g ? cyclic h k i j
+2011CTSTp16
+a b c = triangle a b c; d = orthocenter d a b c; e = circumcenter e a b c; f = on_circle f e a; g = on_line g f d, on_circle g e a; h = foot h f b c; i = foot i f c a; j = on_circle j e a, on_pline j g h i; k = on_circle k e a, on_pline k f b c; l = on_line l b c, on_line l j k; m = on_circle m k b, on_circle m b k; n = on_tline n k b c, on_line n b c; o = on_circle o l j, on_circle o b j ? cong j l g l
+2011G5
+a b c = triangle a b c; d = incenter d a b c; e = circumcenter e a b c; f = on_line f a d, on_circle f e a; g = on_line g b d, on_circle g e b; h = on_line h f g, on_line h a c; i = on_line i f g, on_line i b c; j = on_pline j h a f, on_pline j i b g; k = on_tline k a e a, on_tline k b e b; l = on_line l a g, on_line l b f; m = on_line m b j, on_line m c k; n = on_line n b d, on_line n e k; o = on_line o a k, on_line o b j; p = on_tline p e d k, on_line p d k ? coll l k j
+2011G6
+a b c = iso_triangle a b c; d = midpoint d a c; e = circumcenter e d b c; f = on_circle f e d, angle_bisector f b a c; g = circumcenter g a f b; h = on_line h b d, on_circle h g a; i = on_line i a h, on_line i b f; j = on_line j c i, on_line j b d ? eqangle b a a i a i a j
+2012ARMOg10p2
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = circumcenter f a b c; g = on_line g a f, on_circum g a e d ? cong a g d e
+2012ARMOg10p8
+a b c = triangle a b c; d = orthocenter d a b c; e = midpoint e a d; f = incenter f a b c; g = foot g f a c; h = foot h f a b; i = reflect i e g h; j = circumcenter j a b c; k = on_bline k d a, on_bline k d c; l = on_line l a b, on_bline l b a; m = on_line m a g, on_pline m f c d ? coll i j f
+2012ARMOg9p3
+a b c = triangle a b c; d = parallelogram a b c d; e = foot e a b c; f = midpoint f a b; g = circumcenter g a b c; h = on_line h c f, on_circle h g a ? cyclic h e c d
+2012AsiaPacificMOp4
+a b c = triangle a b c; d = foot d a b c; e = midpoint e b c; f = orthocenter f a b c; g = on_line g e f, on_circum g a b c; h = on_line h g d, on_circum h a b c; i = on_line i e f, on_circum i a b c; j = on_line j e f, on_circle j e f ? eqratio b h h c a b a c
+2012CGMOp5
+a b c = triangle a b c; d = incenter d a b c; e = foot e d a b; f = foot f d a c; g = circumcenter g b c d ? eqangle g e e b c f f g
+2012CHNGaoLian
+a b c = triangle a b c; d = on_line d b c; e = on_line e b c, on_aline e a c b a d; f = circumcenter f a b c; g = circumcenter g a d e ? coll f g a
+2012CHNSouthEastMOp2
+a b c = triangle a b c; d = incenter d a b c; e = foot e d a b; f = foot f d b c; g = foot g d a c; h = on_line h f g, on_line h a d; i = on_line i f g, on_line i b d; j = on_line j f g, on_line j e d ? eqratio e h e i j g j f
+2012CHNWesternMOp5
+a b c = triangle a b c; d = circumcenter d a b c; e = orthocenter e a b c; f = foot f a b c; g = on_line g b c, on_bline g a d; h = midpoint h d e; i = on_line i a d, on_bline i d a; j = on_line j a b, on_bline j b a ? cyclic a f g h
+2012EGMOp1
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e b c; f = on_line f a c, on_tline f e c d; g = on_line g a b, on_tline g e b d; h = circumcenter h a f g ? perp e h b c
+2012EGMOp7
+a b c = triangle a b c; d = circumcenter d a b c; e = orthocenter e a b c; f = on_circle f d a; g = reflect g f a b; h = reflect h f b c; i = circumcenter i b g h; j = on_circle j d b, on_circle j i b; k = on_line k f e, on_line k j h; l = on_circle l d a, on_tline l a f h; m = on_circle m c b, on_circle m e b ? coll k b c
+2012G2
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = on_line f a d, on_line f b c; g = parallelogram d e c g; h = reflect h e a d ? cyclic d h f g
+2012G3
+a b c = triangle a b c; d = foot d a b c; e = foot e b a c; f = foot f c a b; g = incenter g a e f; h = incenter h b d f; i = circumcenter i a c g; j = circumcenter j b c h; k = on_line k a g, on_line k b h; l = on_circum l a b c, on_line l a g; m = on_circum m a b c, on_line m b h ? para g h i j
+2012G4
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e b c, angle_bisector e b a c; f = midpoint f b c; g = mirror g e f; h = on_line h a d, on_tline h e b c; i = on_line i a e, on_tline i g b c; j = on_circle j e c, on_circle j h c; k = on_circle k i e, on_circle k e i; l = on_circle l e c, on_circle l i c ? cyclic b h c i
+2012RMMp2
+a b c = triangle a b c; d e f g = centroid d e f g a b c; h = on_line h b e, on_circum h b c f; i = on_line i a d, on_circum i a b e; j = on_line j d h, on_line j f i; k = on_line k a d, on_line k c h; l = on_circum l a e g, on_circum l b c f; m = on_line m c h, on_circle m h c ? cyclic g h i j
+2012USATSTp6
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = foot f e a b; g = foot g e c d; h = on_line h b g, on_line h c f; i = on_circum i c e g, on_line i c f; j = on_circum j b c d, on_line j c f; k = on_circum k b c d, on_line k d f; l = on_circum l f g i, on_line l b g ? perp e h f g
+2013ARMOg10p7
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = excenter h a b c; i = excenter i b c a; j = excenter j c a b; k = on_line k h f, on_line k i e; l = on_line l i g, on_line l j f; m = on_line m j e, on_line m h g ? cong d l d m
+2013ARMOg9p2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_tline e b d b, on_tline e c d c; f = foot f e a b; g = foot g e a c; h = orthocenter h a f g; i = on_line i b c, on_bline i c b ? midp h b c
+2013ARMOg9p7
+a b c = triangle a b c; d e = square a c d e; f g = square c b f g; h = on_line h c g, on_line h a e; i = on_line i c d, on_line i b f; j = circumcenter j e h g; k = circumcenter k d i f; l = on_circle l j e, on_circle l k d; m = midpoint m a b; n = on_line n a i, on_line n c d; o = on_bline o d a, on_bline o e d ? eqangle a c c m l c b c
+2013BalkanMOp1
+a b c = triangle a b c; d = excenter d a b c; e = foot e d a b; f = foot f d a c; g = excenter g b c a; h = foot h g a b; i = foot i g b c; j = foot j c h i; k = foot k c e f ? cyclic h j k e
+2013CGMOp2
+a b c d = trapezoid a b c d; e = on_line e a d, on_line e b c; f = excenter f e a b; g = foot g f a b; h = incenter h e c d; i = foot i h c d; j = on_line j a c, on_line j b d ? coll j g i
+2013CHNGaoLianA
+a b = segment a b; c = on_bline c a b; d = on_circle d c a; e f = trisegment e f a b; g = on_line g d e, on_circle g c a; h = on_line h d f, on_circle h c a; i = on_dia i e a, on_dia i e c; j = on_pline j g a f, on_pline j f a g ? eqratio e f a g b h g h
+2013CHNWesternMOp3
+a b c = triangle a b c; d = excenter d b c a; e = excenter e c a b; f = midpoint f a c; g = mirror g d f; h = midpoint h a b; i = mirror i e h; j = excenter j a b c; k = foot k j b c; l = on_line l d h, on_circle l f h; m = on_line m a b, on_line m c g ? perp a k g i
+2013G2
+a b c = triangle a b c; d = circumcenter d a b c; e = midpoint e a b; f = midpoint f a c; g = on_circle g d a, angle_bisector g b a c; h = circumcenter h a e g; i = circumcenter i a f g; j = on_circle j h a, on_bline j a c; k = on_circle k i a, on_bline k a b; l = on_line l e f, on_line l j k; m = on_line m a g, on_line m d j; n = on_line n d f, on_line n g h; o = on_line o a n, on_line o e k ? cong l a l g
+2013G4
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e a c, on_aline e b a b c a; f = on_line f a c, on_aline f b a a c b; g = on_line g b f, on_circle g e b; h = on_line h a g, on_circle h d a ? cong f b f h
+2013RMMp3
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f a b, on_line f c d; g = on_line g a d, on_line g b c; h = on_line h a c, on_line h b d; i = midpoint i f g; j = on_line j i h, on_circle j e a; k = circumcenter k j f g; l = on_circum l a b c, on_line l h i; m = on_circum m a f k, on_line m h i; n = on_circum n a b g, on_line n f g ? coll e k j
+2013USAMOp1
+a b c = triangle a b c; d = on_line d b c; e = on_line e a c; f = on_line f a b; g = on_line g a d, on_circum g a e f; h = on_line h a d, on_circum h b f d; i = on_line i a d, on_circum i c d e; j = on_circum j a d e, on_line j a b; k = on_circum k a f g, on_circum k b d f ? eqratio h g g i b d d c
+2013USATSTp2
+a b c = r_triangle a b c; d = foot d a c b; e = on_line e a d; f = on_line f c e, eqdistance f b b a; g = on_line g b e, eqdistance g c c a; h = circumcenter h d f g; i = on_line i c b, on_circle i h d; j = on_circum j a d h, on_line j b c; k = on_circum k b d f, on_line k a d; l = on_circum l b d f, on_line l c e ? eqangle c a a i i a a b
+2014ARMOg10p4
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e a b; f = on_line f b c, eqdistance f c a e; g = on_line g e f, on_line g a c; h = incenter h a e g; i = excenter i g c f; j = angle_bisector j a b c; k = on_circum k a b c, on_tline k b b j; l = on_circum l c d f, on_line l c e; m = on_circum m c j k, on_line m e f; n = on_circum n c f i, on_line n c k ? cong k h k i
+2014ARMOg9p4
+a b c = triangle a b c; d = midpoint d a c; e = circumcenter e a b c; f = on_tline f a e a, on_tline f c e c; g = on_line g b f, on_line g a c; h = foot h a b f; i = circumcenter i c g h; j = on_circle j i c, on_circle j e a ? perp c j j d
+2014ARMOg9p6
+a b c d = iso_trapezoid a b c d; e = on_bline e c d; f = on_line f a c, on_circle f e c; g = on_line g b c, on_circle g e c; h = midpoint h c a; i = midpoint i c b; j = mirror j f h; k = mirror k g i; l = on_line l a d, on_line l b c ? cyclic a b j k
+2014BulgariaMOp6
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f a c, on_line f b d; g = on_line g c b, on_line g d a; h = incenter h a b f; i = incenter i a b g; j = incenter j c d f; k = incenter k c d g; l = on_line l h i, on_line l j k; m = on_line m a b, on_line m c d; n = on_line n a m, on_line n b c; o = on_line o c j, on_line o d k; p = on_line p a h, on_line p b i ? cyclic l a b c
+2014CGMOp6
+a b c = triangle a b c; d = midpoint d a b; e = midpoint e a c; f = circumcenter f a d e; g = circumcenter g b c e; h = on_circle h f a, on_circle h g b; i = circumcenter i b c d; j = on_circle j f a, on_circle j i b; k = on_line k a f, on_circle k f a ? cong a h a j
+2014CHNGaoLian
+a b c = triangle a b c; d = circumcenter d a b c; e = on_tline e b d b, on_circle e b c; f = on_tline f c d c, on_circle f c b; g = on_line g a b, on_line g e f; h = on_line h a c, on_line h e f; i = on_line i c g, on_line i b e; j = on_line j c f, on_line j b h; k = on_aline k f h h f c, on_line k b c; l = on_circum l b c e, on_line l c g; m = on_circum m b c e, on_line m a b ? cong a i a j
+2014CHNSouthEastMOg10p3
+a b c = triangle a b c; d = circumcenter d a b c; e = midpoint e b c; f = midpoint f c a; g = midpoint g a b; h = on_line h a e, on_line h d g; i = on_line i a e, on_line i d f; j = on_line j b h, on_line j c i ? perp a j d j
+2014CHNSouthEastMOg11p1
+a b c = triangle a b c; d = midpoint d b c; e = incenter e a b c; f = on_line f a b, on_line f d e; g = circumcenter g a b c; h = on_line h c e, on_circle h g a; i = on_circum i a b c, on_line i a e; j = on_circum j a b c, on_line j c e; k = on_circum k a b c, on_line k b g; l = on_circum l a f h, on_line l c e ? eqratio h f h e e b e c
+2014CHNWesternMOp2
+a b = segment a b; c = midpoint c a b; d = on_circle d c a; e = on_circle e c a; f = circumcenter f c a d; g = circumcenter g c b e ? eqratio d f e f e g d g
+2014CTSTp13
+a b c = triangle a b c; d = circumcenter d a b c; e = foot e a b c; f = foot f b a c; g = foot g c a b; h = circumcenter h d b c; i = circumcenter i d a c; j = circumcenter j d b a; k = on_line k a d, on_circle k h d; l = on_line l b d, on_circle l i d; m = on_line m c d, on_circle m j d; n = foot n k a b; o = foot o k a c; p = circumcenter p n e o; q = foot q l b c; r = foot r l b a; s = circumcenter s q f r; t = foot t m c a; u = foot u m c b; v = circumcenter v t g u; w = on_line w p e, on_line w s f ? coll w v g
+2014EGMOp2
+a b c = triangle a b c; d = on_line d a b, on_circle d b c; e = on_line e a c, on_circle e c b; f = on_line f c d, on_line f b e; g = incenter g a b c; h = orthocenter h d e f; i = on_bline i b c, on_circum i a b c; j = on_line j b i, on_circle j i b; k = on_line k b g, on_circle k d g ? coll g h i
+2014G3
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circle e d a, angle_bisector e a b c; f = on_dia f b e, on_bline f a b; g = on_dia g b e, on_bline g b c; h = on_line h f g, on_bline h b e; i = on_dia i e d, on_dia i d b; j = midpoint j d h; k = on_circle k d f, on_circle k i f ? para b h a c
+2014IranGOAp3
+a b c = triangle a b c; d = midpoint d b c; e = on_line e a b, on_circle e d b; f = on_line f a c, on_circle f d b; g = on_line g a d, on_line g e f; h = on_circle h d b; i = on_line i h g, on_circle i d b; j = on_circum j a d e, on_line j a c; k = on_circum k b g h, on_line k e f; l = on_circum l b d e, on_line l a d ? eqangle h a a i h i i d
+2014IranGOAp4
+a b c = triangle a b c; d = circumcenter d a b c; e = on_tline e a d a, on_line e b c; f = foot f a d e; g = on_line g a b, on_aline g f e a c f; h = on_line h a c, on_aline h f d a b f; i = on_line i g h, on_circle i d a; j = on_line j g h, on_circle j d a; k = circumcenter k i j f; l = on_line l b d, on_line l d i; m = on_line m a i, on_line m b d; n = on_line n e f, on_line n i j ? perp d f k f
+2015ARMOg10p7
+a b c = triangle a b c; d = midpoint d b c; e = foot e a b c; f = on_line f a b, on_tline f d a c; g = on_line g a c, on_tline g d a b; h = circumcenter h g d f; i = on_line i b c, on_circle i h g; j = on_circum j a d g, on_line j b c; k = on_circum k a c e, on_line k a b ? cong b e c i
+2015ARMOg11p7
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e a b, on_tline e c d c; f = incenter f a b c; g = on_line g a f, angle_bisector g c e b; h = on_line h b f, angle_bisector h c e b; i = midpoint i g h; j = on_circle j d a, on_tline j c c f; k = on_line k d j, on_circle k d j; l = on_circle l d a, on_tline l c c f; m = on_line m a b, on_bline m b a ? coll i f j
+2015ARMOg9p7
+a b c = triangle a b c; d = circumcenter d a b c; e f g h = centroid e f g h a b c; i = foot i a b c; j = on_line j h i, on_circle j d a; k = circumcenter k j i b; l = on_tline l a b c, on_line l b c; m = on_line m b c, on_line m d j; n = on_circle n d a, on_circle n e a ? perp k b a b
+2015AsiaPacificMOp1
+a b c = triangle a b c; d = on_line d b c; e = on_line e a b; f = on_line f a c, on_line f d e; g = on_circum g b e d, on_circum g a b c; h = on_line h g d, on_circum h a b c; i = on_line i g f, on_circum i a b c ? cong a b h i
+2015BalkanMOp2
+a b c = triangle a b c; d = incenter d a b c; e = circumcenter e a b c; f = on_line f a d, on_circle f e a; g = on_line g b d, on_circle g e b; h = on_line h c d, on_circle h e c; i = on_line i g h, on_pline i d b c; j = on_line j f h, on_pline j d a c; k = on_line k f g, on_pline k d a b; l = on_line l a c, on_circle l c a; m = on_circum m c d e, on_line m b d; n = on_circum n a b c, on_line n f g; o = on_line o j k, on_tline o h c h ? coll i j k
+2015CGMOp1
+a b c = triangle a b c; d = circumcenter d a b c; e = midpoint e b c; f = midpoint f a e; g = on_line g a b, on_circle g f a; h = on_line h a c, on_circle h f a; i = on_line i g h, on_pline i e a d ? cong g i i h
+2015ELMOp3
+a b = segment a b; c = on_bline c a b; d = on_tline d a c a, on_tline d b c b; e = mirror e a b; f = circumcenter f b e d; g = on_circle g c a, on_circle g f b; h = on_line h d g, on_circle h c a ? perp f e h e
+2015EuropeanMCupSp3
+a b = segment a b; c = on_bline c a b; d = free d; e = on_line e c d, on_circum e a b c; f = on_line f c d, on_circle f c a; g = mirror g f c; h = foot h f a b; i = midpoint i a b; j = on_circum j a f g, on_line j c d; k = on_circum k a c i, on_line k a f ? para e h g i
+2015IranGOAp1
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e = on_circle e d a; f = on_circle f c a, on_tline f b e b; g = on_line g c e, on_circle g d a; h = on_line h g f, on_circle h d a ? cong a e h e
+2015IranGOAp3
+a b c = triangle a b c; d = orthocenter d a b c; e = free e; f = on_line f b c, on_line f d e; g = on_line g a b, on_line g d e; h = on_tline h d d e; i = on_line i b c, on_line i d h; j = on_line j a c, on_line j d h; k = on_pline k f a c, on_pline k i a b; l = on_line l a d, on_line l b c; m = on_line m a b, on_line m d i ? coll j k g
+2015IranTSTp18
+a b c = triangle a b c; d = foot d a b c; e = midpoint e b c; f = mirror f d e; g = circumcenter g a b c; h = on_tline h b g b, on_tline h c g c; i = on_line i a b, on_tline i f h f; j = on_line j a c, on_tline j f h f; k = midpoint k b g; l = on_tline l h a c, on_line l a c; m = on_tline m k a d, on_line m a d; n = on_circum n a h l, on_line n a b ? eqangle j h h c i h h b
+2015RMMp4
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = incenter f a b e; g = incenter g a c e; h = circumcenter h a f g; i = on_circle i e a, on_circle i d a; j = on_circum j a e g, on_line j b c; k = on_circum k a e g, on_line k e f ? eqangle b a a h a h a c
+2015USATSTp1
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d c a; g = foot g d a b; h = midpoint h b c; i = midpoint i a e; j = on_circle j d e, on_circle j i a; k = on_line k a d, on_circle k h e; l = on_tline l c a d, on_line l a d; m = on_line m b d, on_bline m d b ? perp k j j f
+2016ARMOg10p2
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = on_line f b c, on_tline f e a c; g = circumcenter g a e d; h = circumcenter h b f d ? para g h a d
+2016ARMOg10p8
+a b c = triangle a b c; d = midpoint d a b; e = circumcenter e a b c; f = mirror f c e; g = on_line g a f, on_line g c d; h = on_line h b f, on_line h c d; i = on_line i a b, on_tline i g a f; j = on_line j a b, on_tline j h b f; k = on_tline k g a f, on_tline k h b f; l = circumcenter l i j k; m = on_circle m e a, on_circle m l i; n = on_tline n e a b, on_line n a b; o = on_tline o a f k, on_line o f k; p = on_tline p c f k, on_line p f k ? coll e l m
+2016ARMOg11p8
+a b c = triangle a b c; d e f g = centroid d e f g a b c; h = midpoint h a g; i = midpoint i b g; j = midpoint j c g; k = on_tline k d b c, on_bline k d h; l = on_tline l e a c, on_bline l e i; m = on_tline m f a b, on_bline m f j; n = on_circle n k d, on_circle n l e; o = on_line o f m, on_circle o m f; p = on_tline p n b c, on_line p b c; q = on_circum q a b d, on_circum q a f h; r = on_circum r a e g, on_circum r b d g ? cong n m m f
+2016BalkanMOp2
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = on_line f a d, on_line f b c; g = foot g e a d; h = foot h e b c; i = midpoint i f e; j = midpoint j c e; k = midpoint k d e; l = circumcenter l i g k; m = circumcenter m i h j; n = on_circle n l i, on_circle n m i ? coll c d n
+2016CGMOp7
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f a b c; g = on_line g a f, on_line g b d; h = on_line h a f, on_line h c d; i = circumcenter i d g h; j = on_line j a i, on_line j b c; k = on_line k b c, on_circum k a d j; l = on_line l a d, on_line l b k; m = on_line m a d, on_line m b g; n = on_line n b c, on_line n d i; o = on_line o c e, on_circle o d c ? eqratio b e c e b k c k
+2016CTSTp7
+a b c = triangle a b c; d = free d; e = reflect e d b c; f = reflect f d c a; g = reflect g d a b; h = circumcenter h a b c; i = on_line i a d, on_circle i h a; j = on_line j b d, on_circle j h a; k = on_line k c d, on_circle k h a; l = circumcenter l d e i; m = circumcenter m d f j; n = on_circle n l d, on_circle n m d ? cyclic n d g k
+2016CanadaMOp5
+a b c = triangle a b c; d = foot d a b c; e = foot e b a c; f = orthocenter f a b c; g = midpoint g a b; h = circumcenter h d e g; i = circumcenter i a b f; j = on_circle j h d, on_circle j i a; k = on_circle k h d, on_circle k i a; l = on_line l e d, on_line l j f ? coll l g k
+2016EGMOp2
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = midpoint f c e; g = midpoint g d e; h = midpoint h c d; i = on_line i a g, on_line i b f; j = on_line j a c, on_line j h i; k = on_line k b d, on_line k h i; l = circumcenter l j k e ? perp l e e i
+2016ELMOp2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_tline e b d b, on_tline e c d c; f = reflect f b a c; g = reflect g c a b; h = circumcenter h e f g ? perp a h b c
+2016G2
+a b c = triangle a b c; d = circumcenter d a b c; e = incenter e a b c; f = midpoint f b c; g = foot g e b c; h = on_line h a c, on_tline h e a e; i = on_line i a b, on_tline i e a e; j = circumcenter j a h i; k = on_circle k j a, on_circle k d a; l = on_line l k g, on_line l a f; m = on_line m b c, on_line m e h; n = on_line n c m, on_bline n d a; o = on_circum o d k n, on_line o b c; p = on_circum p a c k, on_circum p b e i ? cyclic l a b c
+2016G4
+a b c = iso_triangle a b c; d = incenter d a b c; e = on_line e a c, on_line e b d; f = on_line f a d, on_tline f e a c; g = reflect g d a c; h = on_tline h c e f, on_tline h d a d ? cyclic b e f g
+2016G5
+a b c = triangle a b c; d = circumcenter d a b c; e = orthocenter e a b c; f = foot f a d e; g = on_bline g a f; h = on_circle h g a, on_line h a b; i = on_circle i g a, on_line i a c; j = foot j a b c; k = midpoint k b c; l = circumcenter l h g i; m = on_line m a d, on_bline m d a; n = on_line n a d, on_line n b e; o = on_line o d e, on_bline o e d; p = on_line p a b, on_bline p b a ? cong l j l k
+2016G6
+a b c = triangle a b c; d = eqangle3 d a c b c a; e = on_line e a c, angle_bisector e a b c; f = on_line f a c, angle_bisector f a d c; g = on_line g b e, on_line g d f; h = midpoint h a c; i = circumcenter i b g d; j = on_line j b h, on_circle j i b; k = on_line k d h, on_circle k i b; l = on_line l j e, on_line l k f; m = on_line m a d, on_line m b c; n = on_line n a d, on_line n b c; o = on_line o a n, on_circle o a n; p = on_line p d h, on_circle p h d ? perp g l a c
+2016IranGOAp1
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e = on_circle e d a, on_tline e a c a; f = on_circle f c a, on_tline f a d a; g = on_line g e f, on_circle g c a; h = on_line h e f, on_circle h d a; i = on_circle i d a, on_tline i g a e; j = on_circle j c a, on_tline j h a f; k = on_line k c d, on_circle k d c; l = on_circle l a h, on_circle l d h; m = on_circle m a h, on_circle m f h ? coll a i j
+2016IranGOMp2
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e = on_tline e a c a, on_circle e d a; f = on_line f e b, on_circle f c a; g h = tangent g h f d a; i = on_line i f g, on_circle i c a ? eqangle i a a g g a a e
+2016IranGOMp4
+a b c = r_triangle a b c; d = circumcenter d a b c; e = on_line e b c, on_tline e a d a; f = on_circle f d a, on_bline f a b; g = on_line g e f, on_circle g d a; h = on_line h a c, on_tline h g d g ? perp e h a c
+2016IranGOMp5
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e = on_circle e d a, on_tline e a c a; f = on_circle f c a, on_tline f a d a; g = angle_bisector g e a f; h = on_tline h a a g; i = on_line i a g, on_circle i c a; j = on_line j a g, on_circle j d a; k = on_line k a h, on_circle k c a; l = on_line l a h, on_circle l d a; m = circumcenter m b i j; n = midpoint n k l; o = on_bline o k l, on_pline o m k l; p = on_tline p l a d, on_line p a d; q = on_line q i j, on_bline q j i ? cyclic b i j o
+2016RMMSLG1
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e = on_circle e c a; f = on_line f b e, on_circle f d a; g = on_tline g e c e, on_tline g f d f; h = circumcenter h a c d; i = on_line i a g, on_circle i h a; j = mirror j i h ? cong g i i j
+2016SilkRoadp2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_bline e a b, on_circum e a b c; f = foot f a e c; g = foot g b e c; h = foot h f a c; i = foot i g b c; j = on_line j f h, on_line j g i; k = midpoint k h i; l = on_circle l c a, on_circle l e a; m = on_circle m c j, on_circle m e j; n = on_line n c j, on_line n e l ? eqangle f j j e j k g j
+2017ARMOg10p2
+a b c = iso_triangle a b c; d = circumcenter d a b c; e = on_line e a c, on_line e b d; f = on_line f a b, on_line f c d; g = circumcenter g e d c; h = parallelogram a c f h; i = foot i g f h; j = on_tline j h a d, on_line j a d; k = on_tline k f a c, on_line k a c ? cong g i g e
+2017ARMOg10p8
+a b c = triangle a b c; d = circumcenter d a b c; e = incenter e a b c; f = reflect f b d e; g = circumcenter g b f e; h = on_tline h f g f, on_tline h e g e; i = on_line i c e, on_circum i a e h; j = on_circum j a b c, on_circum j c e d ? coll a c h
+2017ARMOg9p2
+a b c d = iso_trapezoid a b c d; e = on_bline e c d; f = on_line f b c, on_circle f e c; g = on_line g c a, on_circle g e c; h = on_line h b a, on_tline h d e d; i = on_line i a d, on_line i b c ? coll f g h
+2017AsiaPacificMOp2
+a b c = triangle a b c; d = on_circum d a b c, angle_bisector d b a c; e = on_tline e a a d, on_bline e a c; f = midpoint f a b; g = on_bline g c b, on_bline g c a; h = on_circum h a b c, on_line h a e ? cyclic a d e f
+2017BalkanMOp2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_tline e b d b, on_tline e c d c; f = on_pline f b a c, on_tline f c d c; g = on_pline g c a b, on_tline g b d b; h = circumcenter h b f c; i = on_line i a c, on_circle i h b; j = circumcenter j b g c; k = on_line k a b, on_circle k j b; l = on_line l k i, on_line l a e; m = on_line m a e, on_line m b i; n = on_line n a e, on_line n b i; o = on_line o a e, on_line o b f ? coll l b c
+2017CHNGaoLian
+a b c = iso_triangle a b c; d = incenter d a b c; e = on_bline e b d; f = on_circle f a b, on_circle f e b; g = on_circle g d b, on_circle g e b; h = on_line h f d, on_line h b g ? perp b h c h
+2017CHNSouthEastMOg10p2
+a b c = triangle a b c; d = midpoint d b c; e = midpoint e a d; f = foot f d a b; g = foot g d a c; h = on_line h b c, on_line h e f; i = on_line i b c, on_line i e g; j = circumcenter j d f h; k = circumcenter k d g i; l = on_circum l d g j, on_line l b c; m = on_circum m a d g, on_line m a b; n = on_circum n a d g, on_line n b c ? para j k b c
+2017CHNWesternMOp3
+a b c = triangle a b c; d = on_line d b c; e = incenter e a b d; f = incenter f a c d; g = circumcenter g a e d; h = circumcenter h a f d; i = on_line i e h, on_line i f g; j = on_circum j a d e, on_line j b c; k = on_circum k a d f, on_line k b c; l = on_circle l f d, on_circle l g d; m = on_line m f g, on_tline m d j k ? perp i d b c
+2017CTSTp14
+a b c d = quadrangle a b c d; e = foot e a b c; f = foot f a b d; g = foot g a c d; h = foot h d a c; i = foot i d b c; j = foot j d a b; k = orthocenter k a b d; l = circumcenter l e f g; m = circumcenter m h i j; n = on_circle n l e, on_circle n m h; o = on_circle o l e, on_circle o m h; p = midpoint p b k ? coll p n o
+2017CzechAPSlovakp2
+a b c = triangle a b c; d = on_circum d a b c; e = on_aline e b d b c a, on_aline e c d c b a; f = on_line f a d, on_pline f e b c; g = on_circle g f a, on_circum g a b c; h = on_circle h f a, on_circum h a b c; i = on_bline i b a, on_bline i c b ? cyclic d e f g
+2017EGMOp6
+a b c = triangle a b c; d e f g = centroid d e f g a b c; h = circumcenter h a b c; i = reflect i g b c; j = reflect j g a c; k = reflect k g a b; l = reflect l h b c; m = reflect m h a c; n = reflect n h a b; o = on_circum o a b c, on_circum o i j c; p = on_line p a c, on_bline p c a; q = on_circum q a c h, on_circum q c i j; r = on_bline r j i, on_bline r q j ? cyclic o m n a
+2017EuropeanMCupSp3
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = on_line h a e, on_circle h d e; i = circumcenter i a g f; j = on_line j g h, on_circle j i a; k = on_line k a j, on_line k e f; l = midpoint l a f; m = circumcenter m a k e; n = on_line n k l, on_circle n m a; o = parallelogram a n g o; p = circumcenter p a o h; q = on_line q n k, on_circle q p a; r = circumcenter r n a q; s = circumcenter s k o a ? coll a r s
+2017G3
+a b c = triangle a b c; d = circumcenter d a b c; e = orthocenter e a b c; f = on_line f d a, on_line f b e; g = on_line g d a, on_line g c e; h = circumcenter h f g e; i = midpoint i b c; j = on_line j a c, on_bline j c a; k = on_line k a e, on_line k b c ? coll h a i
+2017G4
+a b c = triangle a b c; d = excenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = circumcenter h a f g; i = on_line i b c, on_circle i h a; j = on_line j b c, on_circle j h a; k = midpoint k a e; l = circumcenter l k i j; m = on_circle m l k, on_circle m d e; n = on_circum n a d f, on_line n a b; o = on_circum o a c n, on_line o d e; p = on_circum p i j k, on_line p d m; q = on_circum q i j k, on_line q d i ? coll d m l
+2017IOMetrop1
+a b c = triangle a b c; d = parallelogram a b c d; e = on_line e a c; f = on_line f a c, on_aline f d a a b e; g = circumcenter g a b c; h = on_line h b e, on_circle h g a; i = on_line i h f, on_circle i g a ? para b i a c
+2017IranGOAp3
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e c d, on_tline e a b c; f = midpoint f a e; g = midpoint g a c; h = on_line h b c, on_line h f d; i = circumcenter i b c g; j = on_line j a b, on_circle j i b; k = on_line k a d, on_bline k d a; l = on_line l a d, on_circle l d a ? cyclic b j d h
+2017IranGOMp2
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e = free e; f = on_line f b e, on_circle f c a; g = on_line g b e, on_circle g d a; h = on_circle h c a, on_circle h f b; i = on_circle i d a, on_circle i g b; j = on_line j b i, on_circle j c a; k = on_line k b h, on_circle k d a ? coll a j k
+2017RMMSLG1
+a b c d = trapezoid a b c d; e = on_line e b c; f = on_line f d a; g = on_line g b a, on_circum g b e f; h = on_line h c d, on_circum h d e f; i = on_line i g h, on_line i c a; j = on_circum j b e f, on_line j a b; k = on_circum k a d e, on_line k a b; l = on_circum l b e f, on_line l a d; m = on_circum m b c l, on_line m a b ? coll i e f
+2017SilkRoadp2
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = on_line f a e; g = on_line g d e; h = on_line h f g, on_circum h a b c; i = on_line i f g, on_circum i a b c; j = circumcenter j a d f; k = circumcenter k b c g; l = on_line l f g, on_circle l j a; m = on_line m f g, on_circle m k b ? cong h l i m
+2017USAMOp3
+a b c = triangle a b c; d = circumcenter d a b c; e = incenter e a b c; f = on_line f a e, on_line f b c; g = on_line g a e, on_circle g d a; h = on_dia h g f, on_circle h d a; i = on_line i g h, on_line i b c; j = midpoint j e i; k = circumcenter k h e f; l = circumcenter l g a j; m = on_circle m k h, on_circle m l g; n = midpoint n e m; o = midpoint o i l; p = midpoint p g m; q = on_bline q g e, on_bline q j g ? cyclic a b c n
+2018ARMOg10p2
+a b c = triangle a b c; d = midpoint d a b; e = midpoint e a c; f = foot f a b c; g = on_line g d e, on_bline g b c; h = on_line h g f, on_circum h a b c; i = on_line i f g, on_circum i a b c; j = on_line j a g, on_bline j g a; k = on_bline k b a, on_bline k c a; l = on_circum l a b c, on_circum l a g k ? cyclic c e g h
+2018ARMOg11p4
+a b c = triangle a b c; d = on_line d a b; e = on_line e a c, on_pline e d b c; f = on_line f b e, on_line f c d; g = reflect g a b c; h = circumcenter h a d e; i = on_line i g f, on_circle i h a; j = circumcenter j b c i; k = on_tline k h b c, on_line k b c; l = on_line l e g, on_bline l g e; m = on_line m g k, on_circle m k g ? coll i h j
+2018CGMOp2
+a b c = triangle a b c; d = on_line d a b; e = on_line e a c, on_pline e d b c; f = circumcenter f a b e; g = circumcenter g a c d; h = on_line h f g, on_line h a c; i = on_line i f g, on_line i a b; j = circumcenter j a h i; k = on_line k a j, on_line k b c; l = on_line l a c, on_line l b d; m = on_line m d e, on_pline m b a c; n = on_line n d e, on_pline n b a c; o = on_line o b m, on_circle o b m ? midp k b c
+2018CHNWesternMOp5
+a b c = triangle a b c; d = circumcenter d a b c; e = midpoint e b c; f = circumcenter f a d e; g = on_line g a b, on_circle g f a; h = on_line h a c, on_circle h f a ? cong g e h c
+2018CMOp4
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = circumcenter f a e d; g = on_line g a b, on_circle g f a; h = circumcenter h b e c; i = on_line i a b, on_circle i h b; j = incenter j a d g; k = incenter k b c i; l = on_line l j k, on_line l a c; m = on_circum m a b c, on_line m b d; n = on_circum n a b c, on_line n b k; o = on_circum o a g j, on_line o a c ? cyclic a j l g
+2018CTSTp21
+a b c = iso_triangle a b c; d = on_line d b c; e = on_line e a c, on_pline e d a b; f = on_line f a b, on_pline f d a c; g = circumcenter g a b c; h = circumcenter h a e f; i = on_circle i g a, on_circle i h a; j = on_line j d e, on_circle j h a; k = on_circle k g a, on_tline k i j i; l = on_circle l h a, on_tline l i c i; m = circumcenter m d i k; n = circumcenter n d i l ? cyclic a i m n
+2018CzechAPSlovakp2-
+a b c = triangle a b c; d = on_line d a b; e = on_line e a c, eqdistance e c b d; f = circumcenter f a b e; g = circumcenter g a c d; h = circumcenter h a b c; i = circumcenter i a d e; j = on_circle j h a, on_circle j i a; k = circumcenter k a f g ? cong j k a k
+2018EuropeanMCupSp2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circle e d a, angle_bisector e b a c; f = on_circle f d a, on_tline f e a b; g = on_circle g d a, on_tline g e a c; h = on_line h c f, on_line h d e; i = on_line i b g, on_line i d e; j = circumcenter j b f h; k = circumcenter k c g i; l = on_line l a b, on_circle l j b; m = on_line m a c, on_circle m k c; n = circumcenter n a l m ? cong d n d j
+2018G2
+a b c = iso_triangle a b c; d = midpoint d b c; e = on_pline e a b c; f = on_line f e b; g = on_line g e c, eqangle3 g e d f d e; h = on_circle h e d, on_circle h f d; i = on_circum i a c e, on_line i b e; j = on_circum j b d f, on_line j a d ? cyclic a e f g
+2018G4
+a b c = triangle a b c; d = free d; e = reflect e d b c; f = reflect f d a c; g = reflect g d a b; h = circumcenter h e f g; i = on_line i e d, on_circle i h e; j = on_line j f d, on_circle j h f; k = on_line k g d, on_circle k h g; l = on_line l a i, on_circle l h e ? coll l b j
+2018IranGOAp1
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e f g h = cc_tangent e f g h c a d a; i = on_circle i c a; j = on_line j a i, on_circle j d a; k = on_circle k d a, on_circle k f j; l = on_line l k b, on_circle l c a ? cong e i e l
+2018IranGOMp3
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e = on_line e c b, on_circle e d a; f = on_line f d a, on_circle f c a; g = on_line g a e, on_circle g c a; h = on_line h b f, on_circle h d a ? cong e g f h
+2018KoMaLA726
+a b c = triangle a b c; d = incenter d a b c; e = circumcenter e a b c; f = on_line f a d, on_circle f e a; g = reflect g d b c; h = on_line h f g, on_circle h e a; i = on_circum i a b f, on_line i b d ? cong a d h d
+2018RMMp1
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a b; f = on_line f a c, on_line f d e; g = on_pline g e c d, on_line g b c; h = on_pline h f b d, on_line h b c; i = circumcenter i b g e; j = circumcenter j c h f; k = on_circle k i b, on_circle k j c; l = on_circum l a b c, on_line l d e ? coll i j k
+2018SilkRoadp1
+a b c = triangle a b c; d = foot d c a b; e = on_line e b c, on_pline e d a c; f = on_line f a c, on_pline f d b c; g = foot g d b e; h = foot h b d e; i = foot i a d f; j = foot j d a f ? coll g h i
+2019ARMOg10p4
+a b c = triangle a b c; d = on_bline d a b; e = on_line e a c, on_circle e d a; f = on_line f b c, on_circle f d a; g = circumcenter g e f c; h = circumcenter h a b c; i = on_circle i g e, on_circle i h a; j = on_line j a f, on_line j b e; k = reflect k j a c; l = reflect l j b c ? cyclic i k l c
+2019ARMOg10p6
+a b c = triangle a b c; d = on_line d a c, angle_bisector d a b c; e = circumcenter e a b c; f = angle_bisector f a c b, on_circle f e a; g = angle_bisector g b a c, on_circle g e b; h = on_line h b f, on_dia h a b; i = on_line i b g, on_dia i b c; j = midpoint j b d; k = on_line k c g, on_bline k g c; l = on_line l c j, on_bline l j c; m = on_line m b c, on_bline m c b; n = on_line n b h, on_circle n h b ? coll h i j
+2019ARMOg9p3
+a b c = triangle a b c; d = orthocenter d a b c; e = circumcenter e a b c; f = on_line f b e, eqangle3 f a c b c a; g = on_circle g e a, on_pline g d b e; h = on_circum h a b g, on_line h b e; i = on_circum i a b g, on_line i a d; j = on_circle j e a; k = on_pline k c a f, on_pline k a c f ? cong b d f g
+2019BalkanMOp3
+a b c = triangle a b c; d = on_line d b c; e = on_line e b c, on_aline e a b c a d; f = foot f b a d; g = foot g b a e; h = foot h c a d; i = foot i c a e; j = on_line j f i, on_line j g h; k = on_dia k b a, on_line k d e ? coll j b c
+2019CGMOp1
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_tline f a e a, on_tline f b e b; g = midpoint g a b; h = circumcenter h c d f; i = on_pline i d c g, on_circle i h c; j = on_line j c i, on_line j d g; k = on_line k c i, on_circle k e c ? cong k j d j
+2019CGMOp7
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a d, on_line e c b; f = on_line f a c, on_line f b d; g = on_line g e f, on_line g a b; h = midpoint h d c; i = reflect i a e g; j = reflect j b e g; k = on_line k i j, on_line k c d; l = on_line l a b, on_line l c d; m = on_line m a b, on_line m c j; n = on_line n c f, on_circle n f c ? cyclic e h f k
+2019CHNNorthernMOp5
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e = on_circle e c a, angle_bisector e c a d; f = on_circle f d a, angle_bisector f c a d; g = circumcenter g b e f; h = on_circle h g b; i = on_line i e h, on_circle i c a; j = on_line j f h, on_circle j d a ? cong h i h j
+2019CHNWesternMOp5
+a b c = triangle a b c; d = circumcenter d a b c; e = orthocenter e a b c; f = on_pline f e a b, on_line f a c; g = on_pline g e a c, on_line g a b; h = reflect h e f g; i = on_line i d h, on_line i a e ? cyclic i f h g
+2019CMOp3
+a b c = triangle a b c; d = circumcenter d a b c; e = angle_bisector e b a c; f = on_line f b c, on_pline f d a e; g = angle_bisector g b a c, on_tline g f b c; h = on_line h f b, on_circle h f a; i = on_line i b c, on_circum i a g h; j = on_circum j a b c, on_circum j a g h; k = on_bline k j a, on_bline k j g ? perp d j i j
+2019CzechAPSlovakp6
+a b c = ieq_triangle a b c; d = on_line d a c; e = foot e a b d; f = foot f b a d; g = foot g d a b; h = orthocenter h a b d; i = midpoint i b d; j = midpoint j d a; k = midpoint k a b; l = midpoint l a h; m = midpoint m e i; n = midpoint n f j; o = midpoint o g k; p = on_line p a d, on_circle p g a; q = on_pline q c h j, on_aline q f a a f b; r = on_circum r a b f, on_line r b c ? cyclic l m n o
+2019ELMOSLp1
+a b c = triangle a b c; d = orthocenter d a b c; e = on_line e a c, on_line e b d; f = on_line f a b, on_line f c d; g = on_line g a d, on_circum g a b c; h = on_line h g e, on_circum h a b c; i = on_line i b h, on_line i e f ? midp i e f
+2019ELMOSLp3
+a b c = triangle a b c; d = incenter d a b c; e = circumcenter e a b c; f = foot f d b c; g = foot g d a c; h = foot h d a b; i = mirror i a e; j = circumcenter j i g h; k = on_circum k a b c, on_circum k i g h; l = midpoint l g h; m = circumcenter m a l k; n = on_circum n a l k, on_circum n i g h; o = on_line o k n, on_line o g h; p = on_circum p a b c, on_circum p a g h ? perp f o g h
+2019G1
+a b c = triangle a b c; d = free d; e = on_line e a b, on_circle e d a; f = on_line f a c, on_circle f d a; g = on_line g b c, on_circle g d a; h = on_line h b c, on_circle h d a; i = circumcenter i b e g; j = circumcenter j c f h; k = on_tline k g i g, on_tline k h j h ? para a k b c
+2019G2
+a b c = triangle a b c; d = foot d a b c; e = foot e b a c; f = foot f c a b; g = incenter g b d f; h = foot h g d f; i = incenter i c d e; j = foot j i d e; k = on_line k h j, on_circle k g h; l = on_line l h j, on_circle l i j; m = on_tline m d h k, on_line m h k; n = on_line n d k, on_circle n k d; o = on_line o d m, on_circle o m d ? cong h k j l
+2019GOTEEMp1
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d c a; g = foot g d a b; h = midpoint h a e; i = on_circle i d e, on_circle i h a; j = on_line j e i, on_line j f g; k = on_tline k c a d, on_line k a d ? para a j b c
+2019GOTEEMp2
+a b c = triangle a b c; d = foot d a b c; e = foot e b a c; f = foot f c a b; g = on_line g d e, on_tline g a a b; h = on_line h d f, on_tline h a a c; i = on_line i g h, on_line i b c; j = midpoint j b c; k = on_circum k a b e, on_line k d f; l = on_tline l c f g, on_line l f g; m = on_circum m a c f, on_line m d e ? perp j a a i
+2019GOTEEMp6
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e b c, angle_bisector e b a c; f = on_line f b c, on_tline f a d a; g = circumcenter g a d e; h = on_circle h d a, on_circle h g a; i = on_circum i e d f, on_circum i a h f; j = on_tline j e d e, on_circle j e d; k = on_circle k f h, on_circle k a h; l = on_bline l i h, on_bline l i d ? perp g h h i
+2019IOMetrop3
+a b c = triangle a b c; d = incenter d a b c; e = circumcenter e a b c; f = on_tline f d d e; g = reflect g b d f; h = reflect h c d f; i = on_line i g h, on_line i a b; j = on_line j g h, on_line j a c; k = circumcenter k a i j; l = on_line l a b, on_line l d i; m = on_line m a c, on_line m b d; n = on_circum n a i m, on_line n d i; o = on_circum o c d e, on_line o b d ? coll k d e
+2019IranGOAp1
+a b = segment a b; c = on_bline c a b; d = on_bline d a b; e = on_tline e a c a, on_tline e b a b; f = on_circle f d a; g = on_line g e f, on_circle g d a; h = on_line h a f, on_circle h c a; i = on_line i a g, on_circle i c a; j = foot j a e f ? coll h j i
+2019IranGOMp3
+a = free a; b = free b; c = free c; d = free d; e = on_tline e a b a, on_circle e c a; f = on_tline f a b a, on_circle f d a; g = on_tline g a c a, on_circle g b a; h = on_tline h a c a, on_circle h d a; i = on_tline i a d a, on_circle i b a; j = on_tline j a d a, on_circle j c a; k = on_bline k e f, on_bline k g h; l = on_tline l k i j, on_line l i j; m = on_tline m k i j, on_line m i j; n = on_pline n k a d, on_pline n a d k ? cong k i k j
+2019IranGOMp4
+a b c = triangle a b c; d = parallelogram a b c d; e = on_line e a d, eqdistance e b a b; f = on_line f a b; g = circumcenter g a f d; h = on_bline h f c, on_circle h g a; i = on_bline i f c, on_circle i g a; j = orthocenter j a h i; k = on_circum k a f g, on_line k a d; l = on_circum l a h j, on_line l a b ? cyclic a b e j
+2019IranTSTp15
+a b c = triangle a b c; d = mirror d b a; e = mirror e c a; f = on_line f d e, angle_bisector f b a c; g = midpoint g b c; h = midpoint h c f; i = midpoint i f b; j = on_line j g h, on_line j b a; k = on_line k g i, on_line k c a; l = foot l f b c; m = circumcenter m f a l; n = circumcenter n l j k; o = on_circle o m f, on_circle o n l; p = on_line p g a, on_line p j k; q = on_tline q d e l, on_line q e l; r = on_tline r f f l, on_circle r f l; s = on_bline s l j, on_bline s k j; t = on_line t j k, on_bline t k j ? coll p l o
+2019KoMaLA729
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = midpoint f a b; g = foot g e a d; h = foot h e a b; i = foot i e b c; j = on_circum j a b e, on_circum j b h i; k = on_bline k i b, on_bline k e b ? cyclic g h i f
+2019KoMaLA742
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f a d, on_line f b c; g = on_bline g a b, on_circle g e a; h = on_bline h c d, on_circle h e a; i = incenter i a b d; j = incenter j a b c; k = incenter k b c d; l = incenter l c d a; m = circumcenter m i j g; n = circumcenter n k l h; o = on_circle o e a, on_circle o m i; p = on_circle p e a, on_circle p n k; q = on_circum q a b p, on_line q a d; r = on_circum r a f o, on_line r a b ? coll f o p
+2019RMMSLG1
+a b c = triangle a b c; d = midpoint d a c; e = circumcenter e b d c; f = on_tline f c e c, on_tline f b b c; g = on_line g a f, on_line g b d; h = circumcenter h b g f; i = on_circum i b c e, on_line i c f ? coll a c h
+2019RMMp2
+a b c d = iso_trapezoid a b c d; e = midpoint e a c; f = circumcenter f a b e; g = circumcenter g c d e; h = on_tline h a f a, on_tline h d g d; i = on_pline i c a d, on_pline i a c d; j = on_pline j a b c, on_pline j c a b; k = on_circum k a e j, on_circum k c e g; l = on_circle l a i, on_circle l c i ? perp h e g e
+2019SilkRoadp1
+a b c = triangle a b c; d = orthocenter d a b c; e = foot e c a b; f = on_line f e d; g = foot g f a c; h = foot h f b c; i = on_line i a h, on_line i b g ? eqangle a i i f d i i g
+2019USATSTSTp5
+a b c = triangle a b c; d = orthocenter d a b c; e = circumcenter e a b c; f = on_line f a b; g = on_line g a c, on_line g f d; h = circumcenter h a f g; i = on_line i a h, on_circum i a b c; j = on_line j d h, on_tline j i b c; k = on_dia k d c, on_aline k b c c b a; l = on_circum l b f g, on_line l b d; m = on_circum m a b c, on_line m b d ? cyclic j a b c
+2020AQGOp1
+a b c = triangle a b c; d = circumcenter d a b c; e = orthocenter e a b c; f = foot f a b c; g = on_circle g d a; h = on_line h g f, on_circle h d a; i = midpoint i b c; j = on_line j h i, on_circle j d a; k = on_line k a j, on_line k b c; l = circumcenter l k g i; m = on_circle m l k, on_circle m d a; n = reflect n m d e; o = circumcenter o n d e; p = on_circle p o n, on_circle p d a; q = on_bline q k g, on_bline q i g; r = on_circum r a c e, on_circum r a d f; s = on_circum s a g h, on_circum s d g i ? coll p m i
+2020AQGOp4
+a b c = triangle a b c; d = on_line d a b; e = on_line e a c; f = midpoint f c d; g = midpoint g b e; h = on_bline h a c, on_tline h f d e; i = on_bline i a b, on_tline i g d e; j = on_bline j e b, on_bline j b a; k = on_bline k d a, on_bline k c a ? para h i f g
+2020BalkanMOp1
+a b c = iso_triangle a b c; d = midpoint d a c; e = circumcenter e a b d; f = on_line f b c, on_tline f a e a; g = circumcenter g a b f; h = midpoint h a g ? cong e a e h
+2020CGMOp7
+a b c = ieq_triangle a b c; d = circumcenter d a b c; e = on_circle e d c; f = on_tline f e d e, on_tline f a d a; g = on_tline g e d e, on_tline g b d b; h = orthocenter h d f g; i = incenter i d f g; j = on_bline j a b, on_circle j d e; k = midpoint k d i; l = on_line l j k, on_circle l d e; m = on_line m a d; n = on_line n a f, on_line n b g ? perp e l h i
+2020CHNSouthEastMOg10p2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_tline e b d b, on_tline e c d c; f = on_circle f d a, on_pline f a b c; g = on_line g e f, on_circle g d a; h = incenter h a b c; i = foot i h b c; j = on_line j g i, on_circle j d a; k = on_tline k h a h, on_line k a b; l = on_tline l h a h, on_line l a c; m = on_circle m d a, on_circle m f a; n = on_tline n l a h, on_line n a h; o = on_tline o a c h, on_line o c h ? cyclic a j k l
+2020CSMGOp2
+a b c = triangle a b c; d = incenter d a b c; e = circumcenter e a b c; f = midpoint f a d; g = on_circle g f a, on_circle g e a; h = on_bline h b c, on_circle h e a; i = on_line i h d, on_circle i e a; j = circumcenter j h d g; k = circumcenter k b d c; l = on_circle l j h, on_circle l k b; m = on_tline m g e g, on_line m b c; n = on_line n h l, on_line n m i; o = on_line o a d, on_line o b c ? cyclic n a b c
+2020CSMGOp3
+a b c = triangle a b c; d = orthocenter d a b c; e = reflect e b a c; f = reflect f c a b; g = circumcenter g a b c; h = on_tline h b g b, on_tline h c g c; i = on_line i e f, on_line i b c; j = on_circum j b c f, on_line j a d; k = on_circum k b c g, on_line k a b; l = on_circum l b c d, on_circum l c f i ? perp a i h d
+2020CzechAPSlovakp1
+a b c = triangle a b c; d = parallelogram a b c d; e = on_line e a c, on_line e b d; f = midpoint f a b; g = circumcenter g f a d; h = circumcenter h f b c; i = on_tline i a g a, on_tline i b h b; j = on_tline j d a g, on_line j a g; k = on_tline k g a b, on_line k a b; l = on_pline l a b c, on_pline l b a c ? coll i f e
+2020ELMOp4
+a b c = triangle a b c; d = orthocenter d a b c; e = foot e a b c; f = midpoint f b c; g = mirror g e f; h = on_line h g d, on_pline h a b c; i = circumcenter i a d h; j = circumcenter j b d c; k = on_circle k i a, on_circle k j b; l = on_line l a h, on_line l b d; m = on_dia m i a, on_line m a h; n = on_line n a c, on_line n b d ? perp f d d k
+2020EuropeanMCupSp1
+a b c = triangle a b c; d = parallelogram a b c d; e = on_line e c d, on_bline e b d; f = on_line f c d, on_circle f e c; g = on_line g a f, on_line g e b ? cong e g e c
+2020G3
+a b c = triangle a b c; d = eqangle3 d b c a c b; e = reflect e a b d; f = reflect f a d c; g = on_line g a e, on_line g b c; h = on_line h a f, on_line h b c; i = circumcenter i b e g; j = circumcenter j c f h; k = on_circle k i b, on_circle k j c; l = on_line l b c, on_line l e f; m = on_circle m e c, on_circle m i c; n = on_circle n i e, on_circle n b e ? coll i j k
+2020G6
+a b c = triangle a b c; d = incenter d a b c; e = excenter e a b c; f = foot f d b c; g = on_line g a f, on_line g b e; h = on_line h a f, on_line h c e; i = circumcenter i a d f; j = circumcenter j e g h; k = on_circle k i a, on_circle k j e; l = on_line l a e, on_line l b f; m = on_circum m a d f, on_circum m b c d; n = on_circum n a g i, on_circum n d g m ? coll i j k
+2020G7
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circle e d a; f = midpoint f a b; g = midpoint g a c; h = midpoint h b c; i = reflect i e f g; j = reflect j e f h; k = reflect k e g h; l = on_bline l a i, on_bline l b j; m = on_bline m b j, on_bline m c k; n = on_bline n c k, on_bline n a i; o = circumcenter o a i e; p = circumcenter p b j e; q = circumcenter q c k e; r = on_circle r o e, on_circle r p b; s = on_tline s a b c, on_line s b c; t = on_tline t c a b, on_line t a b; u = on_tline u b a c, on_line u a c ? cyclic r l m n
+2020IOMetrop1
+a b c = r_triangle a b c; d = on_line d c a, angle_bisector d c b a; e = foot e a b c; f = on_line f a e, angle_bisector f c b a; g = on_line g b c, angle_bisector g c a e ? cong a f g d
+2020IranGOAp2
+a b c = triangle a b c; d = incenter d a b c; e = circumcenter e a b c; f = on_bline f b c, on_circle f e a; g = midpoint g b c; h = mirror h a g; i = mirror i a f; j = foot j a i d; k = circumcenter k h i j; l = foot l k a d; m = on_circle m d i, on_circle m k i; n = on_circum n a d k, on_line n a f; o = on_circum o a c d, on_line o a f; p = on_tline p d f i, on_circle p d a ? cong k h k l
+2020IranGOMp3
+a b c = triangle a b c; d = orthocenter d a b c; e = midpoint e b c; f = circumcenter f a b c; g = on_line g a e, on_circle g f a; h = on_line h c d, on_bline h b c; i = on_line i c d, on_circle i f c; j = circumcenter j g h i; k = on_circle k j g, on_pline k d b c; l = on_line l k b, on_line l h e; m = on_line m e h, on_circle m e h; n = on_line n d k, on_circle n d k; o = on_line o b k, on_line o c f; p = on_line p d k, on_line p e g ? cyclic l g h i
+2020IranGOMp4
+a b c = triangle a b c; d = on_bline d b c; e = on_line e a c, on_circle e d b; f = on_line f a b, on_circle f d b; g = orthocenter g a b c; h = on_aline h b f d e c, on_aline h f b d c e; i = on_aline i e c d b f, on_aline i c e d f b; j = on_circum j b d i, on_line j a b; k = on_circum k d e f, on_line k a c; l = on_circum l a d e, on_line l a b; m = on_circum m b d i, on_line m b g ? coll h i g
+2020KoMaLA774
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circum e a b c; f = foot f e d a; g = foot g e d b; h = foot h e d c; i = incenter i f g h; j = foot j e b c; k = foot k e a c ? coll i j k
+2020POGCHAMPp1
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circle e d a; f = on_line f a e, on_line f b c; g = midpoint g b c; h = mirror h f g; i = circumcenter i e f h; j = on_line j a h, on_circle j i e; k = circumcenter k a j e; l = on_line l a b, on_circle l k a; m = on_line m a c, on_circle m k a; n = on_line n l m, on_line n j e; o = on_line o c h, on_circle o h c; p = on_line p c k, on_line p d e; q = on_line q c g, on_pline q a e n ? para a n b c
+2020RMMSLG3
+a b c = triangle a b c; d = circumcenter d a b c; e = incenter e a b c; f = foot f e b c; g = foot g e a c; h = foot h e a b; i = on_tline i f g h, on_circle i e f; j = on_line j a i, on_circle j d a; k = circumcenter k b e c; l = on_line l i e, on_circle l k b; m = on_line m e j, on_circle m k b; n = circumcenter n i h b; o = on_line o g h, on_circle o n i; p = circumcenter p i g c; q = on_line q g h, on_circle q p i ? cyclic m l o q
+2020RMMp1
+a b c = r_triangle a b c; d = incenter d a b c; e = foot e a b c; f = foot f d c a; g = foot g d b a; h = foot h d b c; i = reflect i a h f; j = reflect j a h g; k = reflect k e h f; l = reflect l e h g; m = on_circum m f i d, on_circum m g j d ? cyclic m h k l
+2020USATSTSTp2a
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = foot h e f g; i = midpoint i b c; j = on_line j a h, on_circum j a b c; k = on_line k d h, on_circum k a b c; l = on_circum l a b j, on_circum l a d f; m = midpoint m b l; n = on_line n d h, on_circum n a b c ? eqangle i j j e j e j k
+2020USATSTSTp2b
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = foot h e f g; i = midpoint i b c; j = on_line j a h, on_circum j a b c; k = on_line k d h, on_circum k a b c; l = on_line l a h, on_bline l h a; m = on_circum m a d g, on_line m d h; n = on_circum n a b c, on_line n d h; o = on_circum o a b c, on_line o a d ? eqangle k i i e i e i j
+2021ARMOg10p1
+a b c = triangle a b c; d = parallelogram a b c d; e = on_line e a c, on_line e b d; f = circumcenter f a e d; g = on_line g b c, on_tline g a f a; h = on_line h b c, on_tline h d f d; i = circumcenter i g e h ? perp i g a g
+2021ARMOg10p8
+a b c = triangle a b c; d = on_circum d a b c; e = on_circum e a b c; f = circumcenter f a b c; g = on_line g c d, on_line g a b; h = on_line h c d, on_line h a e; i = on_line i e g, on_line i b h; j = on_line j e g, on_circle j f a; k = on_line k b h, on_circle k f a; l = reflect l a c d; m = circumcenter m i j k; n = circumcenter n l g h; o = on_circle o m i, on_circle o n g; p = on_circle p m i, on_circle p n g; q = on_line q c o, on_line q d p; r = on_line r a d, on_line r c j; s = on_line s c j, on_line s d r; t = on_circum t c g j, on_circum t c h k ? cyclic q i j k
+2021ARMOg11p4
+a b c = triangle a b c; a1 = on_line a1 b c, angle_bisector a1 b a c; c1 = on_line c1 a b, angle_bisector c1 a c b; i = incenter i a b c; a2 = on_pline a2 b a c, on_line a2 a a1; c2 = on_pline c2 b a c, on_line c2 c c1; o4 = circumcenter o4 a c1 c2; o6 = circumcenter o6 c a1 a2; a7 = on_line a7 a o6, on_circum a7 a1 a2 o6; a8 = on_line a8 b o4, on_circum a8 a c1 o4; a9 = on_line a9 b o6, on_circum a9 a1 c o6; a10 = on_line a10 c o4, on_circum a10 c1 c2 o4 ? eqangle o4 b b o6 a i i c
+2021AsiaPacificMOp3
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f a c, on_line f b d; g = on_line g a b, on_line g c d; h = incenter h g b c; i = on_bline i b c, on_circle i e a; j = excenter j f b c; k = on_circum k a b c, on_line k b h; l = on_circum l c h i, on_line l b h ? coll j h i
+2021CGMOp2
+a b c = triangle a b c; d = incenter d a b c; e = excenter e a b c; f = circumcenter f a b c; g = midpoint g a d; h = on_circle h f a, on_circle h g a; i = midpoint i a e; j = on_circle j f a, on_circle j i a; k = on_line k b c, on_bline k d e; l = midpoint l h j; m = on_line m d e, on_bline m e d; n = on_tline n a c d, on_line n c d; o = on_tline o a b c, on_line o b c ? coll a k l
+2021CGMOp7
+a b c = triangle a b c; d = circumcenter d a b c; e = reflect e b a c; f = reflect f c a b; g = on_tline g a b c, on_bline g e f; h = on_line h b e, on_tline h g c e; i = on_line i c f, on_tline i g b f; j = on_circle j b h, on_circle j f h; k = on_bline k f e, on_bline k f b; l = on_line l b k, on_line l c e ? cyclic b c h d
+2021CHNGaoLianA1
+a b c = triangle a b c; d = angle_bisector d b a c; e = angle_bisector e b a c, on_aline e c a a b d; f = on_line f b d, on_line f c e; g = circumcenter g b e f; h = circumcenter h c d f; i = on_circle i g b, on_circle i h c; j = on_circum j d f h, on_line j a e; k = on_circum k d f i, on_line k a e; l = on_circum l e f i, on_line l a e ? coll a f i
+2021CHNGaoLianA2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circum e a b c, on_bline e b c; f = angle_bisector f b a c; g = on_tline g a a f, on_line g b c; h = on_tline h a b c, on_circle h e a; i = circumcenter i a h g; j = on_circle j i a, on_circum j a b c; k = midpoint k b c ? coll a j k
+2021CzechAPSlovakp2
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = excenter f a b c; g = midpoint g e f; h = circumcenter h b g c; i = on_line i h d, on_circle i h b; j = on_line j b e, on_tline j d e f; k = on_circum k b c d, on_line k d j; l = on_circum l b c g, on_line l e f ? cong d i d e
+2021EGMOp3
+a b c = triangle a b c; d = angle_bisector d b a c; e = on_tline e a a d, on_tline e b a c; f = on_tline f a a d, on_tline f c a b; g = on_line g e c, eqangle3 g a e c a b; h = on_line h f b, eqangle3 h a f b a c; i = on_circum i a b e, on_line i b f; j = on_circum j a c f, on_line j a g; k = on_circle k a f, on_circle k c f; l = on_circle l c a, on_circle l f a ? cyclic e f h g
+2021EGMOp4
+a b c = triangle a b c; d = incenter d a b c; e = on_line e b c; f = on_line f d c, on_tline f e b d; g = on_line g d b, on_tline g e c d; h = reflect h a f g ? coll b c h
+2021G1
+a b c = iso_triangle a b c; d = parallelogram b c a d; e = on_line e b c; f = circumcenter f b a d; g = on_line g e d, on_circle g f b; h = circumcenter h b e g; i = on_line i e a, on_circle i h b; j = on_line j a d, on_line j b g ? coll j c i
+2021G4
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f b a, on_tline f d e d; g = on_line g b c, on_tline g d e d; h = on_pline h f c d, on_pline h g a d; i = on_line i d g, on_circle i h d; j = on_line j a c, on_line j d h; k = on_circum k d f h, on_line k a b; l = on_circum l a b c, on_line l d h ? coll b i j
+2021GOWACAp1
+a b c = triangle a b c; d = incenter d a b c; e = circumcenter e a b c; f = reflect f a e d; g = circumcenter g b d c; h = on_line h e d, on_circle h g b; i = on_line i a d, on_line i b c ? coll f h i
+2021GOWACAp3
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = circumcenter f a b c; g = midpoint g a d; h = on_circle h f a, on_circle h g a; i = orthocenter i b d c; j = on_line j i h, on_circle j g a; k = midpoint k e j; l = mirror l d k; m = circle m a c d; n = circle n b c d; o = on_line o d e, on_circle o d e ? cong l d d e
+2021GOWACAp4
+a b c = triangle a b c; d = incenter d a b c; e = midpoint e b c; f = midpoint f a c; g = midpoint g a b; h = on_tline h f b d, on_tline h g c d; i = on_tline i e a d, on_tline i g c d; j = on_tline j e a d, on_tline j f b d; k = orthocenter k h i j; l = midpoint l d k; m = circumcenter m a b c; n = circumcenter n h i j; o = on_circle o m a, on_circle o n h; p = on_circle p m a, on_circle p n h; q = on_bline q i a, on_bline q i h; r = on_circum r a b c, on_line r a d; s = on_circum s b c d, on_line s a b ? coll o p l
+2021GOWACAp5
+a b c = triangle a b c; d = foot d a b c; e = circumcenter e a b c; f g h i = centroid f g h i a b c; j = on_aline j a c b a i, on_aline j b a c b i; k = mirror k d f; l = on_line l b c, on_aline l a b c a k; m = on_tline m j a e, on_line m a l; n = on_line n b c, on_tline n j b e; o = on_line o b c, on_tline o j c e; p = incenter p m n o; q = on_line q j n, on_circle q j n; r = on_circum r a b l, on_line r a d; s = on_circum s a b d, on_line s a c ? coll p a d
+2021IOMetrop2
+a b c = triangle a b c; d e = trisect d e b a c; f = foot f b a d; g = foot g d a e; h = foot h e a d; i = foot i c a e; j = on_line j f g, on_line j i h ? coll j b c
+2021IranGOAp1
+a b c = triangle a b c; d = circumcenter d a b c; e = midpoint e a c; f = foot f a b c; g = on_line g a b, on_line g e f; h = on_circle h d a, eqangle3 h b f b a c ? perp b h h g
+2021IranGOAp5a
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = on_line f b c, on_aline f a b b c a; g = on_line g b c, on_aline g a c c b a; h = incenter h a b f; i = incenter i a c g; j = circumcenter j d h i; k = orthocenter k d h i; l = on_circle l a i, on_circle l c i; m = on_circle m c a, on_circle m i a; n = on_circle n m i, on_circle n a i; o = on_line o a n, on_circle o a n ? coll a e j
+2021IranGOAp5b
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = on_line f b c, on_aline f a b b c a; g = on_line g b c, on_aline g a c c b a; h = incenter h a b f; i = incenter i a c g; j = circumcenter j d h i; k = orthocenter k d h i; l = on_circum l a d i, on_line l a b; m = on_circum m a g i, on_line m b c; n = on_circum n a g i, on_line n a b; o = on_circum o b d l, on_line o b f ? coll a e k
+2021IranGOMp1
+a b c = iso_triangle a b c; d = orthocenter d a b c; e = midpoint e a c; f g = trisegment f g c b; h = on_line h c d, on_pline h f a b; i = on_line i a d, on_line i b e ? perp b e d f
+2021IranGOMp4
+a b c = triangle a b c; d = incenter d a b c; e = circumcenter e a b c; f = on_line f a d, on_circle f e a; g = midpoint g b c; h = on_circle h e a, on_tline h f d g; i = on_line i h b, on_tline i d a d; j = on_line j h c, on_tline j d a d; k = on_line k b d, on_bline k d b; l = on_bline l b a, on_bline l c b; m = on_tline m b c d, on_line m c d ? cong i b c j
+2021KoMaLA796
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a b, on_line e c d; f = on_line f b c, on_line f d a; g = foot g e b c; h = foot h e d a; i = foot i f a b; j = foot j f c d; k = midpoint k a c; l = on_circum l k g j, on_circum l k h i; m = on_circle m f i, on_circle m g i; n = on_circle n c i, on_circle n d i; o = on_circle o e f, on_circle o i f ? coll l e f
+2021SilkRoadp3
+a b c = triangle a b c; d = midpoint d a b; e = on_line e a c, eqdistance e c c b; f = circumcenter f a b c; g = circumcenter g b d e; h = on_circle h f a, on_circle h g b; i = on_bline i a b, on_circle i f a; j = on_line j e i, on_line j b c; k = midpoint k e j; l = on_line l b c, on_line l d g; m = on_bline m b a, on_circle m f a ? coll k h c
+2021USATSTSTp1
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f a b; g = on_line g c d; h = circumcenter h a d f; i = on_line i f g, on_circle i h a; j = circumcenter j b c g; k = on_line k f g, on_circle k j b; l = on_line l f g, on_circle l j b; m = on_bline m i d, on_bline m k d ? cong e i e k
+2022ARMOg10p2
+a b c = triangle a b c; d = on_line d b c; e = midpoint e b c; f = mirror f d e; g = circumcenter g a d f; h = on_circle h g a, eqdistance h c a b; i = on_circle i g a, eqdistance i b a c ? cong a h a i
+2022BalkanMOp1
+a b c = triangle a b c; d = circumcenter d a b c; e = on_tline e a d a, on_tline e b d b; f = foot f d c e; g = on_line g a e, on_pline g c a b; h = midpoint h a c ? coll f g h
+2022CGMOp3
+a b c = triangle a b c; d = incenter d a b c; e = midpoint e b c; f = on_tline f d b c, on_line f a e; g = mirror g d a; h = on_tline h c b d, on_tline h b c d; i = on_tline i a b h, on_line i b h; j = on_circum j a b c, on_line j a d; k = on_circum k b c d, on_line k a d ? eqangle a b b g d b b f
+2022CTSTp1
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circle e d a; f = on_circle f d a; g = on_circle g d a; h = on_line h a b, on_line h e c; i = on_line i a g, on_line i e f; j = circumcenter j b c h; k = circumcenter k f g i; l = on_line l b f, on_line l c g; m = on_circle m d b, on_circle m j b; n = on_line n b f, on_line n c g; o = on_circum o b d j, on_circum o b g n ? coll j k l
+2022CzechAPSlovakp5
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e b c, angle_bisector e b a c; f = on_line f a d, on_tline f e b c; g = midpoint g a e; h = on_bline h c a, on_bline h b a; i = on_circum i b e f, on_line i a b ? cyclic b c f g
+2022EGMOp1
+a b c = triangle a b c; d = on_line d a c, on_circle d b c; e = on_line e a b, on_circle e c b; f = circumcenter f a e d; g = orthocenter g a b c; h = on_line h b d, on_line h c e ? coll f g h
+2022G2
+a b c = triangle a b c; d = on_tline d a b c; e = on_line e b c, on_pline e d a c; f = on_line f b c, on_pline f d a b; g = circumcenter g a b e; h = circumcenter h a c f; i = on_circle i e a, on_circle i g a; j = on_circle j f a, on_circle j h a; k = on_line k e g, on_circle k g e; l = on_line l b e, on_dia l f a; m = on_line m b e, on_dia m f a; n = on_line n a l, on_circle n l a ? cyclic b c i j
+2022G5
+a b c = triangle a b c; d = on_line d b c; e = on_line e a c; f = on_line f a b, on_line f d e; g = on_line g b c; h = on_line h a c, on_pline h g d e; i = on_line i a b, on_pline i g d e; j = on_tline j e a c, on_tline j f a b; k = on_tline k d b c, on_tline k f a b; l = on_tline l d b c, on_tline l e a c; m = on_tline m h a c, on_tline m i a b; n = on_tline n g b c, on_tline n i a b; o = on_tline o g b c, on_tline o h a c; p = circumcenter p j k l; q = circumcenter q m n o; r = on_circle r p j, on_circle r q m; s = on_tline s c a c, on_pline s f b c; t = on_line t a m, on_line t c g; u = on_line u a m, on_line u c l ? coll r p q
+2022IZhautykovOp3
+a b c = triangle a b c; d = parallelogram a b c d; e = on_bline e b c, eqdistance e b a b; f = on_line f c e, on_line f a d; g = reflect g f e d; h = on_line h e g, on_line h a d; i = circumcenter i a e d; j = circumcenter j c f g; k = on_circle k i a, on_circle k j c ? eqangle c k k e d k k h
+2022IranGOAp2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e b c, on_tline e a d a; f = circumcenter f a b e; g = circumcenter g a c e; h = midpoint h f g; i = circumcenter i a h e; j = on_tline j e i e; k = foot k d e j ? cong d k d a
+2022IranGOAp3
+a b c = triangle a b c; d = circumcenter d a b c; e = foot e a b c; f = midpoint f b c; g = midpoint g a e; h = on_line h a d, on_line h b c; i = mirror i e f; j = circumcenter j d i h; k = circumcenter k b d c; l = on_circle l j d, on_circle l k d; m = on_line m g d, on_line m a l; n = on_line n a c, on_line n e f; o = on_line o a c, on_line o d l; p = on_line p a d, on_circle p d a; q = on_line q d l, on_line q e f ? cyclic m b d c
+2022IranGOMp3
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e a c; f = on_line f b c; g = on_aline g a f c e f, on_aline g f a c f e; h = on_aline h e b c e f, on_aline h b e c f e; i = on_circle i e a, on_circle i f a; j = on_circle j e b, on_circle j h b ? cong d g d h
+2022IranGOMp5
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f a c, on_line f b d; g = on_line g e f; h = foot h g a d; i = foot i g b c; j = circumcenter j g h i; k = on_circle k j g, on_pline k g a c; l = on_circle l j g, on_pline l g b d; m = on_line m k h, on_line m l i; n = on_line n a d, on_line n b c; o = on_tline o c a e, on_line o a e; p = on_circum p a b c, on_line p a d; q = on_circum q a c e, on_line q e f ? cong m c m d
+2022KoMaLA805
+a b c = triangle a b c; d = foot d a b c; e = foot e b a c; f = foot f c a b; g = circumcenter g a b c; h = circumcenter h a e f; i = on_circle i g a, on_circle i h a; j = circumcenter j b f d; k = on_circle k g b, on_circle k j b; l = orthocenter l a b c; m = on_line m a k, on_line m b i; n = on_line n a d, on_line n b j; o = on_line o b i, on_line o d n; p = on_line p a k, on_line p b o; q = on_circle q p i, on_circle q n i ? coll m g l
+2022SilkRoadp1
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a b, on_line e c d; f = on_line f b d, on_aline f a d b a c; g = on_line g e f, on_pline g c b d; h = circumcenter h a b c ? perp h b b g
+2023ARMOg11p4
+a b c = triangle a b c; d = circumcenter d a b c; e = incenter e a b c; f = midpoint f b c; g = foot g f a e; h = on_line h f g, on_line h b e; i = on_line i f g, on_line i a b; j = circumcenter j h i b; k = on_circle k j b, on_circle k d a; l = on_line l f g, on_line l c e; m = on_line m f g, on_line m a c; n = circumcenter n l m c; o = on_circle o n c, on_circle o d a; p = on_circle p j i; q = on_line q i k, on_bline q k i ? coll k g o
+2023CHNSouthEastMOg10p3
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = on_line h a e, on_circle h d e; i = circumcenter i b c h; j = on_circle j i b, on_circle j d e; k = circumcenter k b g j; l = circumcenter l c f j; m = on_circle m k b, on_circle m l c; n = circumcenter n a b c; o = on_bline o b c, on_circle o n a; p = on_circum p b c d, on_line p a d; q = on_circum q b c d, on_circum q d g h ? coll o d m
+2023CHNSouthEastMOg11p5
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d c a; g = foot g d a b; h = on_line h b c, on_line h f g; i = foot i e f g; j = on_line j d i, on_circum j a b c; k = on_circum k a b c, on_circum k a d g; l = on_circum l a h i, on_line l f g; m = on_circum m a b c, on_line m d i ? cyclic j i e h
+2023CHNWesternMOp6
+a b c = triangle a b c; d = on_circum d a b c; e = on_line e a c, on_line e b d; f = circumcenter f a b e; g = reflect g b c d; h = parallelogram d f e h ? cyclic d e g h
+2023ELMOSLp2
+a b c = triangle a b c; d = orthocenter d a b c; e = on_line e a c, on_line e b d; f = on_line f a b, on_line f c d; g = on_pline g a e f, on_tline g d e f; h = on_line h g f, on_pline h b a c; i = on_line i g e, on_pline i c a b; j = on_circum j a f h, on_line j c d; k = on_line k b h, on_line k c i ? cyclic b c h i
+2023EuropeanMCupSp2
+a b c = r_triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = midpoint h f g; i = foot i a b c; j = on_line j h i, on_line j a e; k = circumcenter k i e j; l = on_tline l a c d, on_line l c d ? cong h a k i
+2023G1
+a b c = triangle a b c; d = midpoint d b c; e = on_circle e d a, on_dia e a b; f = on_circle f d a, on_dia f a c; g = circumcenter g a b c; h = midpoint h e f; i = on_bline i f a, on_bline i c a ? coll a g h
+2023G2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_line e a c, on_circle e c b; f = foot f e a b; g = on_line g b e, on_circle g d a; h = on_line h f e, eqdistance h e d a; i = on_tline i a c h, on_tline i b g h ? cyclic i a b c
+2023G5
+a b c = triangle a b c; d = circumcenter d a b c; e = on_circle e d a, on_tline e b a c; f = on_circle f d a, on_tline f c a b; g = on_line g c d, on_line g a b; h = on_line h b d, on_line h a c; i = circumcenter i b g e; j = circumcenter j c h f; k = on_circle k i b, on_circle k j c; l = on_circle l c h, on_circle l d h ? coll k a d
+2023G7
+a b c = triangle a b c; d = orthocenter d a b c; e = reflect e b c d; f = reflect f c b d; g = reflect g c a d; h = reflect h a c d; i = reflect i a b d; j = reflect j b a d; k = on_line k e f, on_line k g h; l = on_line l g h, on_line l i j; m = on_line m i j, on_line m e f; n = orthocenter n k l m; o = circumcenter o k l m ? coll n o d
+2023IZhautykovOp2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_tline e c d c, on_line e a b; f = on_line f a c; g = on_line g e f, on_line g b c; h = on_line h a b, on_pline h g a c; i = on_line i a b, on_pline i f b c; j = on_line j h g, on_line j f i; k = circumcenter k i h j; l = on_line l c j, on_circle l k i; m = on_line m a b, on_line m c j; n = on_line n c h, on_line n d e; o = on_line o c e, on_circum o c h j ? perp e l k l
+2023IranGOAp1
+a b c = triangle a b c; d = on_line d b c, angle_bisector d b a c; e = on_line e a b; f = on_line f a c, on_pline f e b c; g = circumcenter g a e f; h = on_line h d e, on_circle h g a; i = on_line i d f, on_circle i g a ? cyclic b c h i
+2023IranGOMp4
+a b c = triangle a b c; d = orthocenter d a b c; e = circumcenter e a b c; f = on_bline f b c, on_circle f e a; g = parallelogram d a f g; h = parallelogram a c g h; i = midpoint i a g; j = on_line j h g, on_line j f b; k = on_line k a b, on_line k h d; l = midpoint l a g; m = midpoint m f h; n = on_line n e l, on_circle n l e; o = on_line o b m, on_circle o m b ? coll k i j
+2023IranTSTp6
+a b c = triangle a b c; d = orthocenter d a b c; e = reflect e d b c; f = reflect f c d b; g = reflect g b d c; h = eqangle3 h d b c g e, eqangle3 h d c b f e; i = reflect i h b d; j = reflect j h c d; k = circumcenter k a i j; l = on_circle l a h, on_circle l d h; m = on_circle m c h, on_circle m d h; n = on_circle n c h, on_circle n f h; o = on_circum o a d m, on_circum o b c e ? eqangle b a a k h a a c
+2023KoMaLA840
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = foot h e f g; i = foot i f e g; j = on_line j h i, on_circum j a b c; k = on_line k h i, on_circum k a b c; l = on_line l a i, on_line l b c; m = on_circum m b c j, on_line m a i; n = on_circum n a b c, on_line n c m; o = on_circum o b c j, on_line o e k ? cyclic e f j k
+2023KoMaLA844
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = reflect h f e g; i = reflect i g e f; j = circumcenter j a h i; k = on_line k f g, on_circle k j a; l = on_line l f g, on_circle l j a ? cong e k e l
+2023KoMaLA855
+a b c = triangle a b c; d = on_line d a b, eqdistance d b c b; e = on_line e a c, eqdistance e c c b; f = incenter f a b c; g = circumcenter g a b c; h = incenter h a d e; i = circumcenter i a d e; j = on_line j f g, on_line j h i; k = on_circum k a c d, on_line k a f; l = on_circum l a e h, on_line l a b; m = on_circle m e g, on_circle m i g; n = on_circle n g a, on_circle n i a ? cyclic j a b c
+2023RMMSLG1
+a b c = triangle a b c; d = incenter d a b c; e = circumcenter e a b c; f = foot f d b c; g = foot g d c a; h = foot h d a b; i = circumcenter i a f d; j = on_circle j e a, on_circle j i a; k = on_line k j g, on_circle k e a; l = on_line l j h, on_circle l e a; m = on_line m a d, on_line m b k; n = on_line n a c, on_line n b k; o = on_line o a b, on_line o d h; p = on_line p a h, on_bline p h a; q = on_line q b h, on_circle q b h ? coll m c l
+2023SAGFp2
+a b c = triangle a b c; d = circumcenter d a b c; e = on_bline e b c; f = on_line f a b, on_pline f e b c; g = on_line g a e, on_circle g d a; h = circumcenter h c e f; i = on_line i a e, on_circle i h e; j = midpoint j b c; k = circumcenter k j a g; l = on_line l b c, on_circle l k j; m = on_line m a l, on_circle m d a; n = on_line n a g, on_line n b c; o = on_line o a g, on_line o b c; p = on_tline p l a g, on_line p a g ? eqangle a i i m j g g a
+2023USAMOp1
+a b c = triangle a b c; d = midpoint d b c; e = foot e c a d; f = on_line f b c, on_circum f a b e; g = midpoint g a f ? cong g b g c
+2024ARMOg10p6
+a b c = triangle a b c; d = parallelogram a b c d; e = circumcenter e a b c; f = on_circle f e a, on_bline f a c; g = on_line g a d, on_circle g f d; h = on_line h c d, on_circle h f d; i = on_circle i e a, on_bline i c a; j = on_circle j f a, on_circle j i a; k = on_circle k b a, on_circle k f a ? cyclic b f g h
+2024ARMOg9p4
+a b c = triangle a b c; d = on_circum d a b c, on_tline d c a b; e = on_line e a c, on_line e b d; f = on_line f a c, eqdistance f a c e; g = on_line g d b, eqdistance g d b e; h = on_line h a b, on_line h f g; i = on_line i c d, on_line i f g; j = circumcenter j e f g; k = mirror k e j; l = on_line l a c, eqdistance l a c e; m = on_line m c d, on_bline m d c; n = on_line n a c, on_line n b h; o = on_circle o j k, on_circle o m k ? cong e k h i
+2024ARMOg9p6
+a b c = triangle a b c; d = orthocenter d a b c; e = circumcenter e a b c; f = circumcenter f b d c; g = on_line g e d, on_circle g f b; h = circumcenter h a e g; i = on_circle i e a, on_circle i h a; j = midpoint j b c; k = on_circle k b g, on_circle k d g; l = on_line l a e, on_circle l e a ? coll g i j
+2024AsiaPacificMOp1
+a b c = triangle a b c; d = on_line d a b; e = on_line e a c, on_pline e d b c; f = free f; g = on_line g b c, on_line g d f; h = on_line h b c, on_line h e f; i = on_circum i b h f, on_circum i c g f; j = on_line j c f; k = on_line k c f, on_bline k f c; l = on_aline l c g f e d; m = on_aline m b h f d e, on_pline m c e f ? coll a f i
+2024AsiaPacificMOp5
+a b c = triangle a b c; d = on_circum d a b c; e f = segment e f; g = on_line g a b, on_line g e f; h = on_line h c d, on_line h e f; i = on_line i b c, on_line i e f; j = on_line j a d, on_line j e f; k = circumcenter k h c i; l = circumcenter l h d j; m = on_circle m k h, on_circle m l h; n = circumcenter n g a j; o = circumcenter o g b i; p = on_circle p n g, on_circle p o g; q = on_line q p g, on_line q m h; r = on_line r a b, on_line r c d; s = on_line s b c, on_line s a d; t = circle t a b c; u = on_line u q s, on_circum u a b s ? coll q r s
+2024BalkanMOp1
+a b c = triangle a b c; d = on_line d b c, angle_bisector d b a c; e = reflect e a b c; f = on_line f a c, on_line f e b; g = on_line g a b, on_line g e c; h = on_line h a c; i = on_line i a b, on_line i d h; j = circumcenter j f d h; k = circumcenter k g d i ? coll j k d
+2024EGMOp2
+a b c = triangle a b c; d = incenter d a b c; e = foot e d b c; f = foot f d a c; g = foot g d a b; h = circumcenter h a b c; i = on_circle i d e; j = on_circle j d e, eqangle3 j e c i b e; k = on_line k i j, on_line k b c; l m = tangent l m k h a; n = on_line n l e, on_line n a d ? cyclic a b c n
+2024ELMOSLp1
+a b c d = quadrangle a b c d; e = on_line e a c, on_line e b d; f = on_line f a b, on_circum f a d e; g = on_line g a b, on_circum g b c e; h = on_line h a d, on_circum h a c f; i = on_line i b c, on_circum i b d g; j = on_line j a d; k = on_circum k b g i, on_line k a d ? cyclic a b h i
+2024IranTSTp2
+a b c = risos a b c; d = mirror d a c; e = midpoint e b d; f = incenter f a b d; g = foot g e b f; h = on_tline h e b f, on_line h a d; i = on_line i f h, on_circle i e a; j = on_line j i g, on_circle j e a; k = foot k f a b; l = foot l f j e; m = on_tline m d b f, on_line m b f ? cong f l f k
+2024KoMaLA857
+a b c = triangle a b c; d = orthocenter d a b c; e = foot e b a c; f = foot f c a b; g = midpoint g a b; h = midpoint h a c; i = on_line i e g, on_line i f h; j = circumcenter j f g i; k = circumcenter k e h i; l = midpoint l j k; m = on_circum m a c f, on_line m a d; n = on_circum n a e i, on_line n a b; o = on_circum o a e i, on_line o b d ? coll i d l
+2024KoMaLA878
+a = free a; b = free b; c = free c; d = on_circle d b a; e = on_circle e b a; f = on_line f a d, on_circle f c a; g = on_line g a e, on_circle g c a; h = on_circle h c a; i = on_circle i c a; j = on_circle j c a; k = circumcenter k d f h; l = circumcenter l e g h; m = circumcenter m d f i; n = circumcenter n e g i; o = circumcenter o d f j; p = circumcenter p e g j; q = circumcenter q c k l; r = circumcenter r c m n; s = circumcenter s c o p ? coll q r s
+2024PolandMOp6
+a b c = triangle a b c; d = parallelogram a b c d; e = midpoint e a b; f = midpoint f c d; g = on_circle g e a, on_circle g f c; h = circumcenter h a g c; i = on_circle i h a; j = mirror j i h; k = circumcenter k b g i; l = circumcenter l d g j; m = on_circle m k b, on_circle m l d; n = on_circle n h a, on_tline n g g m; o = midpoint o k n; p = on_circle p g f, on_circle p l d; q = midpoint q m n ? cong a b m n
+2024ShuZhiMiMOM12p2
+a b c = triangle a b c; d = free d; e = circumcenter e a b c; f = on_line f a d, on_circle f e a; g = on_line g b d, on_circle g e a; h = on_line h c d, on_circle h e a; i = on_aline i f g h f d, on_aline i g f h g d; j = circumcenter j b d c; k = on_line k a d, on_circle k j b; l = on_line l i d, on_circle l j b; m = on_line m k l, on_line m b c; n = on_line n a d, on_circle n j b; o = on_pline o e a d, on_circum o a e n ? cong k m a m
+2024TurkeyTSTp5
+a b c = triangle a b c; d = circumcenter d a b c; e = orthocenter e a b c; f g h i = centroid f g h i a b c; j = on_line j a b, on_tline j e d a; k = on_line k a c, on_tline k e d a; l = circumcenter l a j k; m = on_line m b c, on_tline m e d b; n = on_line n b a, on_tline n e d b; o = circumcenter o b m n; p = on_line p c a, on_tline p e d c; q = on_line q c b, on_tline q e d c; r = circumcenter r c p q; s t u v = centroid s t u v l o r; w = on_line w e i, on_tline w l e i; x = on_pline x l e i, on_pline x i e l; y = on_pline y e a d, on_pline y d a e; z = on_pline z d l e, on_pline z e l d ? coll v e i
+2024USATSTSTp4
+a b c = triangle a b c; d = on_circum d a b c; e = circumcenter e a b c; f = on_line f a c, on_line f b d; g = circumcenter g a d f; h = circumcenter h b c f; i = on_tline i a g a, on_tline i c h c; j = on_tline j d g d, on_tline j b h b; k = on_aline k a i i a g, on_line k d f; l = on_line l a k, on_line l b j; m = on_line m a d, on_line m b c ? cong e i e j
+2025IranTSTp12
+a b c = triangle a b c; d = on_line d a c; e = on_line e b c, on_tline e d b c; f g h i = ninepoints f g h i a b c; j = mirror j e f; k = mirror k d g; l = circumcenter l a b c; m = on_line m j k, on_circle m l e; n = midpoint n e m; o = on_circle o h e, on_circle o l e; p = on_circle p h l, on_circle p n l; q = on_line q a l, on_circle q l a; r = on_circle r h l, on_circle r g l ? cyclic n f g h
+2025ShuZhiMiMOM3p5
+a b c = triangle a b c; d = circumcenter d a b c; e = midpoint e b c; f = midpoint f a c; g = midpoint g a b; h = circumcenter h e f g; i = on_tline i b d b, on_tline i c d c; j = on_circle j h e, on_bline j b c; k = reflect k d b c; l = on_circle l k b, on_circle l h e; m = on_circle m k b, on_circle m h e; n = on_aline n a c b a l, on_aline n b c a b l ? cyclic m n i j
+2025XinXingSpringMOp5
+a b c = triangle a b c; d = circumcenter d a b c; e = orthocenter e a b c; f = on_pline f e a d, on_line f a c; g = on_pline g e a d, on_line g a b; h = circumcenter h a f g; i = on_circle i d a, on_circle i h a; j = on_line j a i, on_line j b c; k = orthocenter k a f g; l = on_circle l h a, on_circle l e a; m = mirror m a h; n = on_line n a i, on_line n e k; o = on_line o m n, on_line o j l; p = on_tline p a d h, on_line p d h; q = on_circle q d h, on_circle q p h; r = on_line r a h, on_line r d q; s = on_pline s q a d, on_pline s d a q ? cyclic o a f g
+JCGV2p2(2023ShuZhiMiMOM9p2)
+a b c = triangle a b c; d = circumcenter d a b c; e = free e; f = on_circle f d a, on_line f a e; g = on_circle g d a, on_line g b e; h = on_circle h d a, on_line h c e; i = on_line i g h, on_line i a b; j = on_line j g h, on_line j a c; k = on_line k f h, on_line k b c; l = on_line l f h, on_line l b a; m = on_line m f g, on_line m c a; n = on_line n f g, on_line n c b; o = circumcenter o h l i; p = on_circle p o h, on_circle p d a; q = circumcenter q f k n; r = on_circle r q f, on_circle r d a; s = circumcenter s g m j; t = on_circle t s g, on_circle t d a; u = on_line u a r, on_line u b t; v = on_line v a r, on_line v c p; w = on_line w a r, on_line w b c; x = on_line x c p, on_line x b t; y = on_pline y u a j, on_line y b c ? coll u c p
+ShuZhiMi2024SpFp19
+a b c = triangle a b c; d = circumcenter d a b c; e = incenter e a b c; f = foot f a b c; g = foot g b a c; h = foot h c a b; i = incenter i a g h; j = incenter j b h f; k = incenter k c f g; l = foot l j b c; m = foot m k b c; n = foot n i a c; o = foot o k a c; p = reflect p l j k; q = reflect q m j k; r = reflect r n i k; s = reflect s o i k; t = on_line t q p, on_line t r s; u = on_line u d e, on_circle u d e; v = on_line v d e, on_circle v g d; w = on_circum w a b c, on_line w a i; x = on_circum x b c e, on_line x a b ? coll t e d
+ShuZhiMiGeo109
+a b c = triangle a b c; d = incenter d a b c; e = excenter e a b c; f = excenter f b c a; g = excenter g c a b; h = circumcenter h e f g; i = on_pline i d b c, on_dia i d h; j = on_pline j d c a, on_dia j d h; k = on_pline k d a b, on_dia k d h; l = foot l e b c; m = foot m f a c; n = on_line n a l, on_line n b m; o = on_circum o a c l, on_line o c d; p = on_circum p a d h, on_line p e h ? eqangle i j j n n j j k
+2006G9
+a b c = triangle a b c; d = on_line d b c; e = on_line e a c; f = on_line f a b; g = circumcenter g a b c; h = circumcenter h a e f; i = on_circle i h a, on_circle i g a; j = circumcenter j b f d; k = on_circle k j b, on_circle k g b; l = circumcenter l c d e; m = on_circle m l c, on_circle m g c; n = midpoint n b c; o = mirror o d n; p = midpoint p a c; q = mirror q e p; r = midpoint r a b; s = mirror s f r ? simtri i k m o q s
+2007USATSTp5
+a b c = triangle a b c; d = circumcenter d a b c; e = on_tline e b d b, on_tline e c d c; f = on_line f b c, on_tline f a a e; g = on_line g f e, on_circle g e b; h = on_line h f e, on_circle h e b; i = on_circum i a b f, on_line i e f ? simtri a b c a g h
+2011CTSTp10
+a b c = triangle a b c; d = circumcenter d a b c; e = mirror e a d; f = mirror f b d; g = mirror g c d; h = free h; i = foot i h b c; j = foot j h a c; k = foot k h a b; l = mirror l e i; m = mirror m f j; n = mirror n g k; o = on_line o e k, on_circle o k e; p = on_tline p i h j, on_line p h j; q = on_tline q i h k, on_line q h k; r = on_line r f i, on_circle r i f ? simtrir l m n a b c
+2021RMMSLG4
+a b c = triangle a b c; d = orthocenter d a b c; e = circumcenter e a b c; f = foot f b a c; g = foot g c a b; h = midpoint h f g; i = midpoint i a d; j = on_pline j e b c, on_line j a c; k = on_pline k e b c, on_line k a b; l = circumcenter l b k e; m = on_line m i k, on_circle m l b; n = circumcenter n c j e; o = on_line o i j, on_circle o n c ? simtri b c h m o i
