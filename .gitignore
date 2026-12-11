@@ -59,6 +59,8 @@ src/newclid/test.py
 results/
 !site/app/results/
 datasets/
+benchmarks/raw_proofs_*.jsonl
+runs/
 core.[0-9]*
 temp/
 experiments/*
