@@ -1035,6 +1035,8 @@ void CustomTheoremMatcher::match_rules(span<const CustomRule> rules,
         }
         const bool use_fast = rule.fast_ready && _static_plans && _bitset_plan && _early_guards &&
                               !_validate_plan && point_count <= 256 && _use_cache;
+        if (_fast_state && !use_fast)
+            continue;
         if (anchor_facts.empty())
         {
             chrono::steady_clock::time_point started{};

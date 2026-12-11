@@ -22,6 +22,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include "numerical_filter.hpp"
+#include "fast_ddar_proto.hpp"
 
 namespace py = pybind11;
 using namespace std;
@@ -659,6 +660,215 @@ extern "C"
         explicit CompiledRuleBank(const vector<string> &text) : rules(compile_rule_bank(text)) {}
     };
 
+    // Helper: initialize FastGeom + FastState aligned 1-to-1 with Problem::points()
+    static bool init_fast_from_problem(
+        const Problem &problem,
+        const map<string, bool> &config_map,
+        const vector<pair<string, vector<string>>> &premises,
+        const vector<pair<string, vector<string>>> &goals,
+        fast_ddar::FastGeom &out_g,
+        fast_ddar::FastState &out_st,
+        vector<uint32_t> &out_goal_ids,
+        unordered_map<string, uint8_t> &out_pt_id,
+        vector<uint32_t> &out_queue)
+    {
+        const int n = static_cast<int>(problem.num_points());
+        if (n == 0 || n + 1 >= fast_ddar::MAX_PTS || goals.empty()) return false;
+        out_pt_id.clear();
+        out_pt_id.reserve(n + 2);
+        double xs[fast_ddar::MAX_PTS], ys[fast_ddar::MAX_PTS];
+        for (int i = 0; i < n; ++i)
+        {
+            const auto &pt = problem.point(i);
+            out_pt_id[pt.name()] = static_cast<uint8_t>(i);
+            xs[i] = pt.x();
+            ys[i] = pt.y();
+        }
+        out_g.init(n, xs, ys);
+        for (int i = 0; i < n; ++i)
+            for (int j = i + 1; j < n; ++j)
+                if (out_g.is_close(i, j)) return false;
+
+        out_goal_ids.clear();
+        for (const auto &[k, args] : goals)
+        {
+            uint64_t fk = 0;
+            if (!fast_ddar::parse_fact_key(k, args, out_pt_id, fk)) return false;
+            out_goal_ids.push_back(out_st.intern_fact(fk));
+        }
+        auto rflag = [&](const char *k) -> bool {
+            auto it = config_map.find(k);
+            return it == config_map.end() ? true : it->second;
+        };
+        out_st.flags.r27 = rflag("r27");
+        out_st.flags.r34 = rflag("r34");
+        out_st.flags.r35 = rflag("r35");
+        out_st.flags.r41 = rflag("r41");
+        out_st.flags.r52 = rflag("r52");
+        out_st.flags.r53 = rflag("r53");
+        out_st.flags.r60 = rflag("r60");
+        out_st.flags.r61 = rflag("r61");
+        out_st.flags.r62 = rflag("r62");
+        out_st.flags.r63 = rflag("r63");
+        out_st.flags.r105 = rflag("r105");
+        out_st.flags.r107 = rflag("r107");
+        out_st.flags.r108 = rflag("r108");
+        out_st.flags.r109 = rflag("r109");
+        out_st.flags.r110 = rflag("r110");
+        out_st.flags.r111 = rflag("r111");
+        out_st.flags.r112 = rflag("r112");
+        out_st.flags.r113 = rflag("r113");
+        const bool allow_simtri = out_st.flags.r34 || out_st.flags.r35 || out_st.flags.r52 ||
+                                  out_st.flags.r53 || out_st.flags.r60 || out_st.flags.r61 ||
+                                  out_st.flags.r62 || out_st.flags.r63;
+        const bool allow_contri = true;
+        bool allow_circle = false;
+        for (const auto &[k, _] : goals)
+            if (k == "circle") { allow_circle = true; break; }
+        fast_ddar::match_base(out_st, out_g, allow_simtri, allow_contri, allow_circle);
+        out_queue.clear();
+        for (const auto &[k, args] : premises)
+        {
+            if (k == "circle" && args.size() >= 3)
+            {
+                auto it0 = out_pt_id.find(args[0]);
+                auto it1 = out_pt_id.find(args[1]);
+                if (it0 != out_pt_id.end() && it1 != out_pt_id.end())
+                {
+                    for (size_t pos = 2; pos < args.size(); ++pos)
+                    {
+                        auto it2 = out_pt_id.find(args[pos]);
+                        if (it2 != out_pt_id.end())
+                            out_st.prove_fact(out_st.intern_fact(fast_ddar::k_cong(it0->second, it1->second, it0->second, it2->second)), out_g, out_queue);
+                    }
+                }
+                continue;
+            }
+            uint64_t fk = 0;
+            if (fast_ddar::parse_fact_key(k, args, out_pt_id, fk))
+                out_st.prove_fact(out_st.intern_fact(fk), out_g, out_queue);
+        }
+        return true;
+    }
+
+    // Run CustomTheoremMatcher -> FastState schedule matching run_ddar_with_rule_bank phases.
+    // Returns true if goals are solved.
+    static bool run_fast_custom_phases(
+        Problem &problem,
+        const map<string, bool> &config_map,
+        const vector<pair<string, vector<string>>> &premises,
+        const vector<pair<string, vector<string>>> &goals,
+        const vector<CustomRule> &custom_rules,
+        fast_ddar::FastGeom &g,
+        fast_ddar::FastState &st,
+        const vector<uint32_t> &goal_ids,
+        vector<uint32_t> &queue,
+        int max_rounds,
+        double timeout_seconds,
+        int require_point = -1)
+    {
+        const bool has_dl = timeout_seconds > 0.0;
+        const auto dl = std::chrono::steady_clock::now() +
+            std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::duration<double>(timeout_seconds));
+        auto expired = [&]() { return has_dl && std::chrono::steady_clock::now() >= dl; };
+
+        const bool try_builtin = config_map.count("custom_try_builtin_first") && config_map.at("custom_try_builtin_first") &&
+                                 !goals.empty() && !custom_rules.empty();
+        if (try_builtin)
+        {
+            if (st.run_closure(g, goal_ids, queue, max_rounds, dl, has_dl))
+                return true;
+            if (expired()) return false;
+        }
+
+        if (custom_rules.empty())
+            return st.run_closure(g, goal_ids, queue, max_rounds, dl, has_dl);
+
+        CustomTheoremMatcher matcher(&problem, config_map, nullptr);
+        matcher.set_fast_state(&st, 0);
+        if (require_point >= 0) matcher.set_require_point(require_point);
+        if (has_dl)
+        {
+            const double rem = std::chrono::duration<double>(dl - std::chrono::steady_clock::now()).count();
+            if (rem <= 0.0) return false;
+            matcher.set_deadline(rem);
+        }
+
+        const bool combine_anchored = config_map.count("custom_combine_anchored") && config_map.at("custom_combine_anchored");
+        const bool skip_full_bank = config_map.count("custom_skip_full_bank") && config_map.at("custom_skip_full_bank");
+        const bool try_anchored = config_map.count("custom_try_anchored") && config_map.at("custom_try_anchored");
+        constexpr size_t shortlist_size = 512;
+        const bool try_shortlist = config_map.count("custom_try_shortlist") && config_map.at("custom_try_shortlist") &&
+                                   custom_rules.size() > shortlist_size;
+        const bool try_fact_anchored = config_map.count("custom_try_fact_anchored") && config_map.at("custom_try_fact_anchored") &&
+                                       !premises.empty();
+        const bool had_first_pass = try_builtin || combine_anchored || try_anchored || try_shortlist;
+
+        if (combine_anchored && !expired())
+        {
+            matcher.set_fast_state(&st, 0);
+            matcher.match_rules(custom_rules, goals, false);
+            if (!premises.empty() && !expired())
+                matcher.match_rules(custom_rules, premises, true);
+            if (!expired() && st.run_closure(g, goal_ids, queue, max_rounds, dl, has_dl))
+                return true;
+        }
+        if (try_anchored && !combine_anchored && !expired())
+        {
+            matcher.set_fast_state(&st, 0);
+            matcher.match_rules(custom_rules, goals, false);
+            if (!expired() && st.run_closure(g, goal_ids, queue, max_rounds, dl, has_dl))
+                return true;
+        }
+        bool shortlist_ran = false;
+        if (try_shortlist && !expired())
+        {
+            shortlist_ran = true;
+            matcher.set_fast_state(&st, 0);
+            matcher.match_rules(std::span(custom_rules).first(shortlist_size), {}, false);
+            if (!expired() && st.run_closure(g, goal_ids, queue, max_rounds, dl, has_dl))
+                return true;
+        }
+        if (try_fact_anchored && !expired())
+        {
+            matcher.set_fast_state(&st, 0);
+            matcher.match_rules(custom_rules, premises, true);
+            if (!expired() && st.run_closure(g, goal_ids, queue, max_rounds, dl, has_dl))
+                return true;
+        }
+        if (!skip_full_bank && !expired())
+        {
+            const size_t total = custom_rules.size();
+            size_t offset = shortlist_ran ? shortlist_size : 0;
+            if (try_shortlist && offset < total)
+            {
+                constexpr size_t kWaves[] = {2048, 8192, 24576};
+                for (size_t wave_end : kWaves)
+                {
+                    if (offset < wave_end && wave_end < total && !expired())
+                    {
+                        matcher.set_fast_state(&st, static_cast<uint32_t>(offset));
+                        matcher.match_rules(std::span(custom_rules).subspan(offset, wave_end - offset), {}, false);
+                        offset = wave_end;
+                        if (!expired() && st.run_closure(g, goal_ids, queue, max_rounds, dl, has_dl))
+                            return true;
+                    }
+                }
+            }
+            if (offset < total && !expired())
+            {
+                matcher.set_fast_state(&st, static_cast<uint32_t>(offset));
+                matcher.match_rules(
+                    offset > 0 ? std::span(custom_rules).subspan(offset) : std::span(custom_rules), {}, false);
+                if (!expired() && st.run_closure(g, goal_ids, queue, max_rounds, dl, has_dl))
+                    return true;
+            }
+        }
+        (void)had_first_pass;
+        return st.goals_solved(goal_ids, g);
+    }
+
     pair<bool, py::list> run_ddar_with_rule_bank(
         string name,
         vector<tuple<string, double, double>> points,
@@ -688,6 +898,105 @@ extern "C"
 
         Problem problem;
         problem.load_from_data(name, points, premises, goals);
+
+        // Two-stage FastKernel path:
+        // Stage 1: run FastState + CustomTheoremMatcher (zero Statement/Proof* overhead).
+        //   - If unsolved -> return {false, []} immediately!
+        //   - If solved & verdict_only -> return {true, []} immediately!
+        //   - If solved & trace needed -> Stage 2 replays ONLY the fired custom rules
+        //     (typically 0-8 rules instead of 15,000+) in DDARSolver to export exact lossless trace!
+        auto cfg_flag = [&](const char *k, bool def_val) -> bool {
+            auto it = config_map.find(k);
+            return it == config_map.end() ? def_val : it->second;
+        };
+        bool can_use_fast_stage1 =
+            !goals.empty() && !points.empty() &&
+            cfg_flag("verdict_only", false) &&
+            problem.num_points() + 1 < fast_ddar::MAX_PTS &&
+            !cfg_flag("custom_validate_plan", false) &&
+            cfg_flag("custom_static_plans", true) &&
+            cfg_flag("custom_early_guards", true) &&
+            cfg_flag("custom_bitset_plan", true) &&
+            cfg_flag("custom_use_cache", true) &&
+            !cfg_flag("allow_duplicate_points", false);
+        bool has_non_fast_ready = false;
+        if (can_use_fast_stage1)
+        {
+            for (const auto &r : custom_rules)
+            {
+                if (!r.fast_ready)
+                {
+                    has_non_fast_ready = true;
+                    break;
+                }
+            }
+        }
+        if (can_use_fast_stage1)
+        {
+            fast_ddar::FastGeom fg;
+            fast_ddar::FastState fst;
+            vector<uint32_t> fgoals, fqueue;
+            unordered_map<string, uint8_t> fpt_id;
+            if (init_fast_from_problem(problem, config_map, premises, goals, fg, fst, fgoals, fpt_id, fqueue))
+            {
+                const int max_rounds = std::max(max_level * 4, 16);
+                const bool fast_solved = run_fast_custom_phases(
+                    problem, config_map, premises, goals, custom_rules,
+                    fg, fst, fgoals, fqueue, max_rounds, timeout_seconds, -1);
+                if (!fast_solved)
+                {
+                    if (!has_non_fast_ready)
+                        return make_pair(false, py::list());
+                    // Check if any non-fast_ready rule (e.g. rare rconst rules) can even match this problem.
+                    vector<CustomRule> non_fast_rules;
+                    for (const auto &r : custom_rules)
+                        if (!r.fast_ready)
+                            non_fast_rules.push_back(r);
+                    CustomTheoremMatcher nf_probe(&problem, config_map, nullptr);
+                    if (timeout_seconds > 0.0)
+                        nf_probe.set_deadline(timeout_seconds);
+                    nf_probe.match_rules(non_fast_rules);
+                    if (std::move(nf_probe).take_theorems().empty())
+                        return make_pair(false, py::list());
+                    // At least one non-fast_ready rule matched -> fall through to full DDARSolver below.
+                }
+                else
+                {
+                    if (config_map["verdict_only"])
+                    {
+                        return make_pair(true, py::list());
+                    }
+                    // Stage 2: replay ONLY the fired custom rules in DDARSolver to export lossless trace
+                    vector<CustomRule> replay_rules;
+                    if (!fst.fired_custom_rules.empty() && !custom_rules.empty())
+                    {
+                        std::sort(fst.fired_custom_rules.begin(), fst.fired_custom_rules.end());
+                        fst.fired_custom_rules.erase(
+                            std::unique(fst.fired_custom_rules.begin(), fst.fired_custom_rules.end()),
+                            fst.fired_custom_rules.end());
+                        replay_rules.reserve(fst.fired_custom_rules.size());
+                        for (uint32_t ridx : fst.fired_custom_rules)
+                            if (ridx < custom_rules.size())
+                                replay_rules.push_back(custom_rules[ridx]);
+                    }
+                    auto replay_solver = std::make_unique<DDARSolver>(&problem, config_map);
+                    replay_solver->set_deadline(timeout_seconds > 0.0 ? std::max(timeout_seconds, 0.5) : 0.0);
+                    if (!replay_rules.empty())
+                        replay_solver->add_custom_theorems(replay_rules);
+                    replay_solver->run(max_level);
+                    if (replay_solver->is_solved())
+                    {
+                        if (goal_predicates.empty())
+                            replay_solver->simplify_ar();
+                        py::list dep_graph = export_dependency_graph(
+                            *replay_solver, immutable_tokens, goal_predicates, config_map["export_goal_proofs_only"]);
+                        return make_pair(true, dep_graph);
+                    }
+                    // If Stage 2 replay did not solve (e.g. restricted builtin disabled in config_map),
+                    // fall through transparently to full DDARSolver below.
+                }
+            }
+        }
 
         auto active_solver = std::make_unique<DDARSolver>(&problem, config_map);
         active_solver->set_deadline(timeout_seconds);
@@ -882,6 +1191,103 @@ extern "C"
             try_builtin || combine_anchored || try_anchored || try_shortlist;
 
         py::gil_scoped_release release;
+        if (!goals.empty() && !base_points.empty() && base_points.size() + 2 < fast_ddar::MAX_PTS)
+        {
+            if (custom_rules.empty())
+            {
+                auto [fast_st, fast_idx] = fast_ddar::run_aux_branches_proto_checked(
+                    base_points, base_premises, goals, branches, std::max(max_level * 4, 16), timeout_seconds);
+                if (fast_st == 1)
+                    return make_pair(true, fast_idx < 0 ? 0 : fast_idx);
+                if (fast_st == 0)
+                    return make_pair(false, -1);
+            }
+            else
+            {
+                Problem base_problem;
+                base_problem.load_from_data(name, base_points, base_premises, goals);
+                fast_ddar::FastGeom base_g;
+                fast_ddar::FastState base_st;
+                vector<uint32_t> goal_ids, queue;
+                unordered_map<string, uint8_t> pt_id;
+                if (init_fast_from_problem(base_problem, config_map, base_premises, goals, base_g, base_st, goal_ids, pt_id, queue))
+                {
+                    const int max_rounds = std::max(max_level * 4, 16);
+                    const double base_timeout = timeout_seconds > 0.0 ? std::max(timeout_seconds * 4.0, 0.25) : 0.0;
+                    const bool base_has_dl = base_timeout > 0.0;
+                    const auto base_dl = std::chrono::steady_clock::now() +
+                        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                            std::chrono::duration<double>(base_timeout));
+                    if (base_st.run_closure(base_g, goal_ids, queue, max_rounds, base_dl, base_has_dl))
+                        return make_pair(true, 0);
+                    // Also run base custom rules once before branching!
+                    if (run_fast_custom_phases(base_problem, config_map, base_premises, goals, custom_rules,
+                                               base_g, base_st, goal_ids, queue, max_rounds, base_timeout, -1))
+                        return make_pair(true, 0);
+
+                    const int B = static_cast<int>(base_problem.num_points());
+                    vector<tuple<string, double, double>> pts = base_points;
+                    pts.emplace_back("", 0.0, 0.0);
+                    vector<pair<string, vector<string>>> prems;
+                    prems.reserve(base_premises.size() + 8);
+                    bool all_branches_fast = true;
+                    for (size_t idx = 0; idx < branches.size(); ++idx)
+                    {
+                        const auto &npt = std::get<0>(branches[idx]);
+                        const auto &extra = std::get<1>(branches[idx]);
+                        pts.back() = npt;
+                        prems.assign(base_premises.begin(), base_premises.end());
+                        prems.insert(prems.end(), extra.begin(), extra.end());
+
+                        Problem bprob;
+                        bprob.load_from_data(name, pts, prems, goals);
+                        if (static_cast<int>(bprob.num_points()) != B + 1 ||
+                            bprob.point(B).name() != std::get<0>(npt))
+                        {
+                            all_branches_fast = false;
+                            break;
+                        }
+                        fast_ddar::FastGeom g = base_g;
+                        g.add_point(B, std::get<1>(npt), std::get<2>(npt));
+                        fast_ddar::FastState st = base_st;
+                        fast_ddar::match_incremental(st, g, B);
+
+                        pt_id[std::get<0>(npt)] = static_cast<uint8_t>(B);
+                        queue.clear();
+                        for (const auto &[k, args] : extra)
+                        {
+                            if (k == "circle" && args.size() >= 3)
+                            {
+                                auto it0 = pt_id.find(args[0]);
+                                auto it1 = pt_id.find(args[1]);
+                                if (it0 != pt_id.end() && it1 != pt_id.end())
+                                {
+                                    for (size_t pos = 2; pos < args.size(); ++pos)
+                                    {
+                                        auto it2 = pt_id.find(args[pos]);
+                                        if (it2 != pt_id.end())
+                                            st.prove_fact(st.intern_fact(fast_ddar::k_cong(it0->second, it1->second, it0->second, it2->second)), g, queue);
+                                    }
+                                }
+                                continue;
+                            }
+                            uint64_t fk = 0;
+                            if (fast_ddar::parse_fact_key(k, args, pt_id, fk))
+                                st.prove_fact(st.intern_fact(fk), g, queue);
+                        }
+                        pt_id.erase(std::get<0>(npt));
+
+                        if (run_fast_custom_phases(bprob, config_map, prems, goals, custom_rules,
+                                                   g, st, goal_ids, queue, max_rounds, timeout_seconds, B))
+                        {
+                            return make_pair(true, static_cast<int>(idx));
+                        }
+                    }
+                    if (all_branches_fast)
+                        return make_pair(false, -1);
+                }
+            }
+        }
         BaseMatcherCache base_cache;
         std::optional<BaseSolverSnapshot> base_snap;
         if (branches.size() > 1 && !base_points.empty())
@@ -904,7 +1310,7 @@ extern "C"
             }
             if (base_solver.is_solved())
             {
-                return make_pair(true, -1);
+                return make_pair(true, 0);
             }
             if (!base_cache.has_base_eqpoints && !base_solver.deadline_exceeded())
             {
@@ -1297,4 +1703,8 @@ PYBIND11_MODULE(DDAR, m)
           py::arg("num_shapes"), py::arg("perms_by_shape"), py::arg("rules"),
           py::arg("candidate_limit") = 128, py::arg("match_budget") = 2048);
 
+    m.def("run_fast_ddar_proto", &fast_ddar::run_aux_branches_proto,
+          py::call_guard<py::gil_scoped_release>(),
+          py::arg("base_points"), py::arg("base_premises"), py::arg("goals"),
+          py::arg("branches"), py::arg("max_rounds") = 32, py::arg("timeout_seconds") = 0.0);
 }

@@ -1,7 +1,95 @@
 #include "matcher_internal.hpp"
+#include "fast_ddar_proto.hpp"
 
 using namespace std;
 using namespace ddar_matcher_internal;
+
+static inline bool pack_static_atom_fast(const StaticAtom &atom, const uint8_t *row,
+                                         uint64_t &out_key, bool &is_guard) noexcept
+{
+    is_guard = false;
+    uint8_t p[8];
+    for (uint8_t i = 0; i < atom.arity; ++i)
+    {
+        const uint8_t pt = row[atom.vars[i]];
+        if (pt >= fast_ddar::MAX_PTS) return false;
+        p[i] = pt;
+    }
+    switch (atom.pred)
+    {
+    case FastPred::COLL:
+        if (atom.arity != 3) return false;
+        out_key = fast_ddar::k_coll(p[0], p[1], p[2]);
+        return true;
+    case FastPred::PARA:
+        if (atom.arity != 4) return false;
+        out_key = fast_ddar::k_para(p[0], p[1], p[2], p[3]);
+        return true;
+    case FastPred::PERP:
+        if (atom.arity != 4) return false;
+        out_key = fast_ddar::k_perp(p[0], p[1], p[2], p[3]);
+        return true;
+    case FastPred::CONG:
+        if (atom.arity != 4) return false;
+        out_key = fast_ddar::k_cong(p[0], p[1], p[2], p[3]);
+        return true;
+    case FastPred::MIDP:
+        if (atom.arity != 3) return false;
+        out_key = fast_ddar::k_midp(p[0], p[1], p[2]);
+        return true;
+    case FastPred::CYCLIC:
+        if (atom.arity != 4) return false;
+        out_key = fast_ddar::k_cyclic(p[0], p[1], p[2], p[3]);
+        return true;
+    case FastPred::CIRCLE:
+        if (atom.arity != 4) return false;
+        out_key = fast_ddar::k_circle(p[0], p[1], p[2], p[3]);
+        return true;
+    case FastPred::SIMTRI:
+        if (atom.arity != 6) return false;
+        out_key = fast_ddar::k_tri2(fast_ddar::P_SIMTRI, p[0], p[1], p[2], p[3], p[4], p[5]);
+        return true;
+    case FastPred::SIMTRIR:
+        if (atom.arity != 6) return false;
+        out_key = fast_ddar::k_tri2(fast_ddar::P_SIMTRIR, p[0], p[1], p[2], p[3], p[4], p[5]);
+        return true;
+    case FastPred::CONTRI:
+        if (atom.arity != 6) return false;
+        out_key = fast_ddar::k_tri2(fast_ddar::P_CONTRI, p[0], p[1], p[2], p[3], p[4], p[5]);
+        return true;
+    case FastPred::CONTRIR:
+        if (atom.arity != 6) return false;
+        out_key = fast_ddar::k_tri2(fast_ddar::P_CONTRIR, p[0], p[1], p[2], p[3], p[4], p[5]);
+        return true;
+    case FastPred::EQANGLE:
+        if (atom.arity != 8) return false;
+        out_key = fast_ddar::k_eqangle(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+        return true;
+    case FastPred::EQRATIO:
+        if (atom.arity != 8) return false;
+        out_key = fast_ddar::k_eqratio(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+        return true;
+    case FastPred::EQPOINT:
+        if (atom.arity != 2) return false;
+        out_key = fast_ddar::k_eqpoint(p[0], p[1]);
+        return true;
+    case FastPred::NCOLL:
+    case FastPred::NPARA:
+    case FastPred::NPERP:
+    case FastPred::SAMECLOCK:
+    case FastPred::SAMESIDE:
+    case FastPred::NSAMESIDE:
+    case FastPred::GUARD_DIFF:
+    case FastPred::GUARD_ANGLE_DEFINED:
+    case FastPred::GUARD_NEQANGLE:
+    case FastPred::GUARD_NCYCLIC:
+    case FastPred::GUARD_NE_IDX:
+        is_guard = true;
+        return true;
+    default:
+        return false;
+    }
+}
 
 struct CustomTheoremMatcher::HalfFilterFast
 {
@@ -2343,6 +2431,46 @@ void CustomTheoremMatcher::match_rule_fast(const CustomRule &rule, span<const Fa
             continue;
         if (!late_guards_ok(row))
             continue;
+
+        if (_fast_state != nullptr)
+        {
+            uint64_t hyps[32];
+            uint8_t nh = 0;
+            bool ok = true;
+            for (const auto &atom : rule.static_premises)
+            {
+                uint64_t fk = 0;
+                bool is_guard = false;
+                if (!pack_static_atom_fast(atom, row, fk, is_guard)) { ok = false; break; }
+                if (!is_guard)
+                {
+                    if (nh >= 32) { ok = false; break; }
+                    hyps[nh++] = fk;
+                }
+            }
+            if (!ok) continue;
+            uint64_t concs[16];
+            uint8_t nc = 0;
+            for (const auto &atom : rule.static_conclusions)
+            {
+                array<int, 8> ipts{};
+                for (uint8_t i = 0; i < atom.arity; ++i) ipts[i] = row[atom.vars[i]];
+                if (IsTrivialFast(atom.pred, {ipts.data(), atom.arity})) continue;
+                if (!verify_bound_fast(atom.pred, {ipts.data(), atom.arity},
+                                       &_fast_memo[static_cast<size_t>(atom.pred)][atom.arity]))
+                    continue;
+                uint64_t fk = 0;
+                bool is_guard = false;
+                if (pack_static_atom_fast(atom, row, fk, is_guard) && !is_guard && nc < 16)
+                    concs[nc++] = fk;
+            }
+            if (nc > 0)
+            {
+                _fast_state->add_app_vec(hyps, nh, concs, nc, _current_rule_idx);
+                ++_emitted_count;
+            }
+            continue;
+        }
 
         if (_solver != nullptr)
         {

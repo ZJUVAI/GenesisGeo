@@ -9,6 +9,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <chrono>
+
+namespace fast_ddar { struct FastState; }
 #include <map>
 #include <string>
 #include <string_view>
@@ -275,6 +277,7 @@ private:
     int _require_point = -1;
     mutable bool _enforce_require_point = false;
     mutable std::array<uint8_t, 64> _rem_new_vars{};
+    fast_ddar::FastState *_fast_state = nullptr;
     uint32_t _current_rule_idx = UINT32_MAX;
     uint32_t _rule_idx_offset = 0;
     bool _has_deadline = false;
@@ -732,6 +735,11 @@ public:
                 }
             }
         }
+    }
+    void set_fast_state(fast_ddar::FastState *fs, uint32_t rule_idx_offset = 0)
+    {
+        _fast_state = fs;
+        _rule_idx_offset = rule_idx_offset;
     }
     void set_deadline(double timeout_seconds)
     {
