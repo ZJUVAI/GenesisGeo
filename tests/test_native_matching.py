@@ -2,6 +2,8 @@
 
 import re
 
+import pytest
+
 from newclid.api import DDAR
 from newclid.configs import load_solver_config
 
@@ -1188,6 +1190,7 @@ def test_implied_ne_idx_and_trivial_conclusion_filtering_parity(capfd):
 
 
 def test_short_rule_index_parity_with_python_index(monkeypatch):
+    pytest.importorskip("sympy")
     from newclid.discovery_experimental.compression.short_reduction import (
         ShortDerivationIndex,
     )
@@ -1291,6 +1294,7 @@ def test_short_rule_index_parity_with_python_index(monkeypatch):
 
 
 def test_short_rule_index_native_failed_at_retries_on_domain_change():
+    pytest.importorskip("sympy")
     from newclid.discovery_experimental.compression.short_reduction import (
         ShortDerivationIndex,
     )
@@ -1469,6 +1473,7 @@ def test_custom_combine_anchored_and_skip_full_bank():
 
 
 def test_find_renamed_covered_indices_and_native_parity(monkeypatch):
+    pytest.importorskip("sympy")
     import newclid.discovery_experimental.compression.coverage as cov
     from newclid.discovery_experimental.compression.model import Rule
 

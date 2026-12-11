@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import math
 
+import pytest
+
+pytest.importorskip("sympy")
+pytest.importorskip("flint")
+
 from newclid.api import DDAR
 from newclid.configs import load_solver_config
 from newclid.discovery_experimental.aux_rules import (
