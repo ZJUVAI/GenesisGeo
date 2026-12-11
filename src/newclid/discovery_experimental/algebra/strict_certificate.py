@@ -7,16 +7,22 @@ degenerate branch. Guarded proposals are different, visibly strengthened rules.
 """
 
 from collections import Counter
-from itertools import combinations
 from functools import lru_cache
+from itertools import combinations
+
+import flint
 import sympy as sp
 
 from .exact_geometry import (
     eliminate_linear_variables,
     parse_statement,
 )
-from .predicate_encodings import encode, EXPLICIT_NONZERO
-from .polynomial_precondition import cancel_guarded_factors
+from .polynomial_precondition import (
+    cancel_guarded_factors,
+    simplify_flint_system,
+    simplify_polynomial_system_native,
+)
+from .predicate_encodings import EXPLICIT_NONZERO, encode
 
 
 @lru_cache(maxsize=4096)
@@ -25,7 +31,7 @@ def _premise_equations(statement, point_coordinates):
     return tuple(equations), tuple(obligations)
 
 
-def _linear_anchor(facts):
+def linear_anchor(facts):
     """Prefer an explicitly distinct pair that makes premise equations affine."""
     allowed = set()
     score = Counter()
@@ -34,9 +40,7 @@ def _linear_anchor(facts):
         kind, points, _ = parse_statement(statement)
         pairs = list(combinations(sorted(set(points)), 2))
         frequency.update(pairs)
-        if kind in {"diff", "ncoll"}:
-            allowed.update(pairs)
-        elif (
+        if kind in {"diff", "ncoll", "ncyclic"} or (
             kind == "nperp" and len(points) == 4 and set(points[:2]) == set(points[2:])
         ):
             allowed.update(pairs)
@@ -95,9 +99,9 @@ def build_model(rule):
             ),
             None,
         )
-    anchor = _linear_anchor(facts) or anchor
+    anchor = linear_anchor(facts) or anchor
     affine = all(
-        statement.split()[0] in {"coll", "ncoll", "para", "midp", "diff"}
+        statement.split()[0] in {"coll", "ncoll", "para", "midp", "diff", "eqpoint"}
         for statement in facts + goals
     )
     if anchor:
@@ -157,15 +161,19 @@ def build_model(rule):
         for value in point
         if getattr(value, "is_Symbol", False)
     ]
-    equations, variables, substitutions = eliminate_linear_variables(
-        equations, variables
-    )
-    equations, variables, substitutions, factors = cancel_guarded_factors(
-        equations,
-        variables,
-        nonzero,
-        substitutions,
-    )
+    native_result = simplify_polynomial_system_native(equations, variables, nonzero)
+    if native_result is not None:
+        equations, variables, substitutions, factors = native_result
+    else:
+        equations, variables, substitutions = eliminate_linear_variables(
+            equations, variables
+        )
+        equations, variables, substitutions, factors = cancel_guarded_factors(
+            equations,
+            variables,
+            nonzero,
+            substitutions,
+        )
     if factors is None:
         return {"reason": "inconsistent_explicit_guard"}
     return {
@@ -174,5 +182,166 @@ def build_model(rule):
         "substitutions": substitutions,
         "equations": equations,
         "explicit_nonzero_factors": sorted(factors, key=sp.default_sort_key),
+        "anchor": anchor,
+    }
+
+
+def _parse_rule_spec(rule):
+    name, premise_text, goal_text, *extra = rule.split("|")
+    premises = [part.strip() for part in premise_text.split(",") if part.strip()]
+    guards = (
+        [part.strip() for part in extra[0].split(",") if part.strip()] if extra else []
+    )
+    goals = [part.strip() for part in goal_text.split(",") if part.strip()]
+    facts = premises + guards
+    names = sorted(
+        {
+            point
+            for statement in facts + goals
+            for point in parse_statement(statement)[1]
+        }
+    )
+    if not facts or not goals or not names:
+        raise ValueError("nonempty premises, goals and point names are required")
+    return name, goals, facts, names
+
+
+def _resolve_anchor(facts):
+    anchor = next(
+        (
+            statement.split()[1:4]
+            for statement in facts
+            if statement.split()[0] == "ncoll"
+        ),
+        None,
+    )
+    if anchor is None:
+        anchor = next(
+            (
+                statement.split()[1:3]
+                for statement in facts
+                if statement.split()[0] == "diff"
+            ),
+            None,
+        )
+    return linear_anchor(facts) or anchor
+
+
+def _missing_sameclock_domains(name, facts):
+    explicit_triangles = {
+        frozenset(s.split()[1:]) for s in facts if s.split()[0] == "ncoll"
+    }
+    for statement in facts:
+        kind, *args = statement.split()
+        if kind == "sameclock" and any(
+            frozenset(t) not in explicit_triangles for t in (args[:3], args[3:])
+        ):
+            return {
+                "rule": name,
+                "certified": False,
+                "reason": "orientation_requires_explicit_triangle_domains",
+            }
+    return None
+
+
+def build_model_native(rule):
+    """Compile explicit premises and domain guards directly in FLINT without SymPy."""
+    name, goals, facts, names = _parse_rule_spec(rule)
+    anchor = _resolve_anchor(facts)
+    affine = all(
+        statement.split()[0] in {"coll", "ncoll", "para", "midp", "diff", "eqpoint"}
+        for statement in facts + goals
+    )
+    fixed = {}
+    if anchor:
+        if len(set(anchor)) != len(anchor):
+            return {
+                "rule": name,
+                "certified": False,
+                "reason": "inconsistent_explicit_guard",
+            }
+        fixed[anchor[0]] = (0, 0)
+        fixed[anchor[1]] = (1, 0)
+        if len(anchor) == 3 and affine:
+            fixed[anchor[2]] = (0, 1)
+    else:
+        fixed[names[0]] = (0, 0)
+
+    rejected = _missing_sameclock_domains(name, facts)
+    if rejected is not None:
+        return rejected
+
+    var_names = [
+        f"{point}_{axis}"
+        for point in names
+        if point not in fixed
+        for axis in ("x", "y")
+    ]
+    nvars = len(var_names)
+    if nvars == 0:
+        return None
+
+    qctx = flint.fmpq_mpoly_ctx.get(tuple(var_names), "degrevlex")
+    zctx = flint.fmpz_mpoly_ctx.get(tuple(var_names), "degrevlex")
+    q_zero = flint.fmpq_mpoly(0, qctx)
+    q_one = flint.fmpq_mpoly(1, qctx)
+
+    def const_poly(v):
+        return q_one if v == 1 else q_zero
+
+    coordinates = {}
+    gen_idx = 0
+    for point in names:
+        if point in fixed:
+            cx, cy = fixed[point]
+            coordinates[point] = (const_poly(cx), const_poly(cy))
+        else:
+            coordinates[point] = (qctx.gen(gen_idx), qctx.gen(gen_idx + 1))
+            gen_idx += 2
+
+    equations, nonzero = [], []
+    try:
+        for statement in facts:
+            zero, obligations = encode(statement, coordinates, premise=True)
+            equations.extend(zero)
+            if statement.split()[0] in EXPLICIT_NONZERO:
+                nonzero.extend(obligations)
+        if not nonzero:
+            zero_mon = (0,) * nvars
+            collapsed = all(not poly.to_dict().get(zero_mon, 0) for poly in equations)
+            if collapsed and any(encode(goal, coordinates)[1] for goal in goals):
+                return {
+                    "rule": name,
+                    "certified": False,
+                    "assumption_policy": "explicit_guards_only",
+                    "reason": "degenerate_branch_not_excluded_by_explicit_guards",
+                    "relaxed_premise_model": {point: [0, 0] for point in names},
+                }
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+    q_eqs = [eq for eq in equations if eq]
+    q_eqs, active, _, comp_map, final_known = simplify_flint_system(
+        qctx, zctx, q_eqs, nonzero, nvars
+    )
+    if final_known is None:
+        return {"reason": "inconsistent_explicit_guard"}
+    sub_coords = {
+        point: (x.compose(*comp_map), y.compose(*comp_map))
+        for point, (x, y) in coordinates.items()
+    }
+    factors = sorted(
+        final_known.values(), key=lambda poly: tuple(poly.to_dict().items())
+    )
+    return {
+        "native": True,
+        "qctx": qctx,
+        "zctx": zctx,
+        "var_names": tuple(var_names[i] for i in active),
+        "active": tuple(active),
+        "coordinates": coordinates,
+        "substituted_coordinates": sub_coords,
+        "equations": q_eqs,
+        "explicit_nonzero_factors": factors,
         "anchor": anchor,
     }

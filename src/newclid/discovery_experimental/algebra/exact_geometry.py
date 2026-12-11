@@ -1,6 +1,6 @@
 """Exact coordinate parsing, substitutions, and linear polynomial elimination."""
 
-from functools import lru_cache
+from functools import cache, lru_cache
 
 import sympy as sp
 
@@ -139,16 +139,16 @@ def _eliminate_affine_polynomials(equations, variables):
     )
 
 
-def eliminate_linear_variables(equations, variables):
+def eliminate_linear_variables(equations, variables, *, expanded=False):
     """Eliminate coordinates using equations with a nonzero rational pivot."""
-    equations = [sp.expand(eq) for eq in equations if eq != 0]
+    equations = [eq if expanded else sp.expand(eq) for eq in equations if eq != 0]
     variables = list(variables)
     native = _eliminate_affine_polynomials(equations, variables)
     if native is not None:
         return native
     substitutions = []
 
-    @lru_cache(maxsize=None)
+    @cache
     def is_affine(equation):
         return all(
             term == 1 or term.is_Symbol for term in equation.as_coefficients_dict()

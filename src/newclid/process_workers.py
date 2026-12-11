@@ -1,5 +1,7 @@
 """Forkserver setup and lifecycle for isolated worker processes."""
 
+from collections import deque
+from itertools import islice
 import multiprocessing as mp
 from multiprocessing.connection import wait as wait_for_process_exit
 import os
@@ -8,6 +10,20 @@ import threading
 import time
 
 _START_LOCK = threading.Lock()
+_PRELOADS: list[str] = []
+
+
+def bounded_ordered_map(executor, function, jobs, *, max_pending):
+    """Return results in input order while bounding queued arguments and results."""
+    if max_pending < 1:
+        raise ValueError("max_pending must be positive")
+    jobs = iter(jobs)
+    pending = deque(executor.submit(function, job) for job in islice(jobs, max_pending))
+    for job in jobs:
+        yield pending.popleft().result()
+        pending.append(executor.submit(function, job))
+    while pending:
+        yield pending.popleft().result()
 
 
 def configure_runtime(*preload):
@@ -19,7 +35,10 @@ def configure_runtime(*preload):
         "NUMEXPR_NUM_THREADS",
     ):
         os.environ[name] = "1"
-    mp.set_forkserver_preload(list(preload))
+    for module in preload:
+        if module not in _PRELOADS:
+            _PRELOADS.append(module)
+    mp.set_forkserver_preload(list(_PRELOADS))
 
 
 def _serve(connection, function):

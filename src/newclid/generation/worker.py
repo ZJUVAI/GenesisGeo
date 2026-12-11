@@ -147,7 +147,9 @@ class ProblemWorker:
     )
 
     # --- 反向重构功能开关 ---
-    ENABLE_REVERSE_RECONSTRUCTION = True
+    ENABLE_REVERSE_RECONSTRUCTION = (
+        os.environ.get("NEWCLID_SKIP_GOAL_RECONSTRUCTION") != "1"
+    )
     # 不限制总次数/deadline：每个 possible_goal 都必须至少被尝试一次，不能
     # 因为某种谓词类型（比如 on_aline 派生出的一大批 eqangle）数量多就把
     # 后面的目标类型饿死。闭包截断已经让单次尝试足够轻量。
@@ -1625,6 +1627,26 @@ class ProblemWorker:
                     **aux_timings,
                 },
             }
+
+            if os.environ.get("NEWCLID_CAPTURE_AUX_CONSTRUCTIONS") == "1":
+                auxiliary_names = set(mapping) - set(premise_point_names)
+                result["auxiliary_coordinates"] = {
+                    mapping[name]: [name2node[name].num.x, name2node[name].num.y]
+                    for name in sorted(auxiliary_names)
+                }
+                result["auxiliary_constructions"] = [
+                    {"points": renamed.points, "sentences": renamed.sentences}
+                    for clause in clause2basics
+                    if clause.points
+                    and set(clause.points) <= auxiliary_names
+                    and all(
+                        token in mapping or not token[0].isalpha()
+                        for sentence in clause.sentences
+                        for token in sentence[1:]
+                        if token
+                    )
+                    for renamed in (clause.renamed(mapping),)
+                ]
 
             if img:
                 # Store drawing metadata instead of matplotlib figures

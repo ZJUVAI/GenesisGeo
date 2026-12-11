@@ -2,12 +2,22 @@
 
 from itertools import combinations
 
+import flint
 import sympy as sp
 
-from .exact_geometry import parse_statement, dot, cross
+from .exact_geometry import cross, dot, parse_statement
 
 EXPLICIT_NONZERO = frozenset(
-    {"diff", "ncoll", "nperp", "npara", "neqangle", "sameclock", "angle_defined"}
+    {
+        "diff",
+        "ncoll",
+        "nperp",
+        "npara",
+        "neqangle",
+        "ncyclic",
+        "sameclock",
+        "angle_defined",
+    }
 )
 
 
@@ -70,23 +80,39 @@ def encode(statement, points, *, premise=False):
         lengths = [u, v]
         cosine, sine = dot(u, v), cross(u, v)
         angle = sp.pi * ratio
+        is_symbolic = isinstance(cosine, sp.Basic)
         if sp.cos(angle) == 0:
             return [cosine], lengths
         tangent = sp.tan(angle)
         if tangent.is_Rational:
-            return [sine - tangent * cosine], lengths
+            scale = (
+                tangent if is_symbolic else flint.fmpq(int(tangent.p), int(tangent.q))
+            )
+            return [sine - scale * cosine], lengths
         # A squared cosine is a sound relaxation of a directed premise.
         cos_squared = sp.simplify(sp.cos(angle) ** 2)
         if premise and cos_squared.is_Rational:
-            return [cosine**2 - cos_squared * dot(u, u) * dot(v, v)], lengths
+            scale = (
+                cos_squared
+                if is_symbolic
+                else flint.fmpq(int(cos_squared.p), int(cos_squared.q))
+            )
+            return [cosine**2 - scale * dot(u, u) * dot(v, v)], lengths
         raise ValueError(
             f"constant angle lacks a supported rational encoding: {statement}"
         )
-    if predicate == "cyclic" and len(args) == 4:
+    if predicate in {"cyclic", "ncyclic"} and len(args) == 4:
         u, v, w = (segment(0, i) for i in range(1, 4))
-        determinant = sp.expand(
+        determinant_expr = (
             dot(u, u) * cross(v, w) - dot(v, v) * cross(u, w) + dot(w, w) * cross(u, v)
         )
+        determinant = (
+            sp.expand(determinant_expr)
+            if isinstance(determinant_expr, sp.Basic)
+            else determinant_expr
+        )
+        if predicate == "ncyclic":
+            return [], [determinant]
         areas = [
             cross(segment(i, j), segment(i, k)) for i, j, k in combinations(range(4), 3)
         ]
@@ -96,7 +122,13 @@ def encode(statement, points, *, premise=False):
         segments = [segment(i, i + 1) for i in range(0, len(args), 2)]
         squares = [dot(edge, edge) for edge in segments]
         if ratio is not None:
-            return [squares[0] - ratio**2 * squares[1]], segments
+            ratio_sq = ratio**2
+            scale = (
+                ratio_sq
+                if isinstance(squares[0], sp.Basic)
+                else flint.fmpq(int(ratio_sq.p), int(ratio_sq.q))
+            )
+            return [squares[0] - scale * squares[1]], segments
         a, b, c, d = squares
         return [a * d - b * c], segments
     if predicate in {"eqangle", "neqangle", "angle_defined"} and len(args) == 8:
@@ -128,7 +160,7 @@ def domain_guards(statement):
     """Propose visible guards; never add the actual negative conclusion itself."""
     predicate, names, _ = parse_statement(statement)
     pairs, triangles = [], []
-    if predicate in {"ncoll", "diff"}:
+    if predicate in {"ncoll", "diff", "ncyclic"}:
         return []
     if predicate in {"contri", "contrir", "simtri", "simtrir"}:
         triangles = [names[:3], names[3:6]]

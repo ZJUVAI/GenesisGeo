@@ -6,8 +6,8 @@ These are necessary polynomial consequences, not an algebraic replacement for
 the full orientation predicate. The actual predicate remains a runtime guard.
 """
 
-from itertools import combinations, permutations
 import math
+from itertools import combinations, permutations
 
 
 def clock_candidates(row, rule_text, max_pairs=64):
@@ -161,7 +161,7 @@ def side_candidates(row, rule_text, max_pairs=96):
 
 def side_strict_guards(guard):
     _, a, b, c, d, e, f = guard.split()
-    return ["nperp " + " ".join((a, b, a, c)), "nperp " + " ".join((d, e, d, f))]
+    return [f"nperp {a} {b} {a} {c}", f"nperp {d} {e} {d} {f}"]
 
 
 def side_nonzero_consequences(guard, coordinates):

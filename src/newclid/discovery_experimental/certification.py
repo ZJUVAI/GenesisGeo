@@ -28,6 +28,15 @@ def _candidate_pool(rule_text):
         for t in combinations(names, 3)
         if frozenset(t) not in forbidden
     )
+    cyclic_quads = {
+        frozenset(f.split()[1:]) for f in facts + goals if f.split()[0] == "cyclic"
+    }
+    if len(names) <= 8:
+        pool.extend(
+            "ncyclic " + " ".join(q)
+            for q in combinations(names, 4)
+            if frozenset(q) not in cyclic_quads
+        )
     edges = set()
     for fact in facts + goals:
         kind, *args = fact.split()
@@ -77,10 +86,11 @@ def candidate_guards(row):
         for guard in proposed:
             families[guard.split()[0]].append(guard)
         limits = {
-            "ncoll": 24,
-            "npara": 20,
-            "diff": 12,
-            "nperp": 12,
+            "ncoll": 28,
+            "npara": 28,
+            "diff": 20,
+            "nperp": 24,
+            "ncyclic": 20,
             "sameclock": 16,
             "sameside": 16,
         }

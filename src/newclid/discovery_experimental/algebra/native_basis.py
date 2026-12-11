@@ -110,8 +110,12 @@ class NativeBasis:
         self.empty = not tuple(self.basis)
 
     def convert(self, expression):
-        from flint import fmpq_mpoly
+        from flint import fmpq_mpoly, fmpz_mpoly
 
+        if isinstance(expression, fmpz_mpoly):
+            if expression.context() == self.context:
+                return expression
+            return self.context.from_dict(expression.to_dict())
         if isinstance(expression, fmpq_mpoly):
             # Multiplying by a nonzero rational unit preserves ideal membership.
             coefficients = expression.to_dict()

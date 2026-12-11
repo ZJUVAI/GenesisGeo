@@ -222,10 +222,14 @@ class ProblemPipeline:
                 )
 
         if not ray.is_initialized():
-            ray_options = {"ignore_reinit_error": True, "num_cpus": self.n_threads}
-            if self.ray_node_ip is not None:
-                ray_options["_node_ip_address"] = self.ray_node_ip
-            ray.init(**ray_options)
+            ray_address = os.environ.get("RAY_ADDRESS")
+            if ray_address:
+                ray.init(address=ray_address, ignore_reinit_error=True)
+            else:
+                ray_options = {"ignore_reinit_error": True, "num_cpus": self.n_threads}
+                if self.ray_node_ip is not None:
+                    ray_options["_node_ip_address"] = self.ray_node_ip
+                ray.init(**ray_options)
         task_iterator = task_generator()
         max_pending = int(self.n_threads * 1.5)
         pending_tasks = {}

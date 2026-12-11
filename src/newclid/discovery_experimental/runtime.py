@@ -1,7 +1,7 @@
 """Source checks and application through the public DDAR interface."""
 
-from itertools import combinations
 import math
+from itertools import combinations
 from types import SimpleNamespace
 
 from .algebra.predicate_encodings import domain_guards
@@ -13,7 +13,7 @@ def check_statements(row, statements):
     from newclid.api import DDAR
 
     points = [(p["name"], p["x"], p["y"]) for p in row["points"]]
-    parsed = [(f.split()[0], f.split()[1:]) for f in statements]
+    parsed = list(map(parse_predicate, statements))
     batch = getattr(DDAR, "check_numerical_statements", None)
     return batch(points, parsed) if batch is not None else _check_scalar(points, parsed)
 
@@ -31,11 +31,59 @@ def _check_scalar(points, statements):
     for kind, names in statements:
         try:
             args = tuple(lookup[name] for name in names)
-            result = NAME_TO_PREDICATE[kind].check_numerical(SimpleNamespace(args=args))
+            if kind == "ncyclic" and len(args) == 4:
+                result = _check_ncyclic_scalar(args, NAME_TO_PREDICATE)
+            else:
+                result = NAME_TO_PREDICATE[kind].check_numerical(
+                    SimpleNamespace(args=args)
+                )
         except (ArithmeticError, AttributeError, IndexError, KeyError, ValueError):
             result = False
         checked.append(bool(result))
     return checked
+
+
+def _check_ncyclic_scalar(args, predicates):
+    coords = [(float(pt.num.x), float(pt.num.y)) for pt in args]
+    scale = 0.0
+    for i, j in combinations(range(4), 2):
+        if not predicates["diff"].check_numerical(
+            SimpleNamespace(args=(args[i], args[j]))
+        ):
+            return False
+        dist = math.hypot(coords[i][0] - coords[j][0], coords[i][1] - coords[j][1])
+        if not math.isfinite(dist):
+            return False
+        scale = max(scale, dist)
+    if not scale > 0.0:
+        return False
+    coll_triples = sum(
+        bool(
+            predicates["coll"].check_numerical(
+                SimpleNamespace(args=(args[i], args[j], args[k]))
+            )
+        )
+        for i, j, k in combinations(range(4), 3)
+    )
+    if coll_triples >= 2:
+        return False
+    cx = 0.25 * sum(x for x, _ in coords)
+    cy = 0.25 * sum(y for _, y in coords)
+    dx = [(x - cx) / scale for x, _ in coords]
+    dy = [(y - cy) / scale for _, y in coords]
+    ux, uy = dx[1] - dx[0], dy[1] - dy[0]
+    vx, vy = dx[2] - dx[0], dy[2] - dy[0]
+    wx, wy = dx[3] - dx[0], dy[3] - dy[0]
+    det = (
+        (ux * ux + uy * uy) * (vx * wy - vy * wx)
+        - (vx * vx + vy * vy) * (ux * wy - uy * wx)
+        + (wx * wx + wy * wy) * (ux * vy - uy * vx)
+    )
+    if not math.isfinite(det) or abs(det) <= 1e-9:
+        return False
+    if coll_triples == 0:
+        return not predicates["cyclic"].check_numerical(SimpleNamespace(args=args))
+    return True
 
 
 def supports_extended_guards():
@@ -138,5 +186,5 @@ def check_runtime(row):
             settings,
         )
         return {"passed": bool(solved)}
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
         return {"passed": False, "error": str(error)}

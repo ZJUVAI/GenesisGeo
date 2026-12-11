@@ -1187,6 +1187,139 @@ def test_implied_ne_idx_and_trivial_conclusion_filtering_parity(capfd):
     assert solved_eqpt is True
 
 
+def test_short_rule_index_parity_with_python_index(monkeypatch):
+    from newclid.discovery_experimental.compression.short_reduction import (
+        ShortDerivationIndex,
+    )
+    from newclid.discovery_experimental.compression.model import Rule
+
+    # Multi-step chain + symmetries (sameclock, eqangle, eqratio, simtri) + multiplicity
+    rules = [
+        Rule(
+            "r_sc",
+            ("sameclock p0 p1 p2 p3 p4 p5",),
+            ("cong p0 p1 p3 p4",),
+            (),
+        ),
+        Rule(
+            "r_two_cong",
+            ("cong p0 p1 p2 p3", "cong p4 p5 p0 p1"),
+            ("perp p0 p1 p2 p3",),
+            (),
+        ),
+        Rule(
+            "r_eqa",
+            ("perp p0 p1 p2 p3", "eqratio p0 p1 p2 p3 p4 p5 p0 p2"),
+            ("eqangle p0 p1 p2 p3 p4 p5 p0 p2",),
+            (),
+        ),
+        Rule(
+            "r_sim",
+            ("simtri p0 p1 p2 p3 p4 p5", "eqangle p0 p1 p2 p3 p4 p5 p0 p2"),
+            ("midp p0 p1 p2",),
+            (),
+        ),
+        Rule(
+            "r_excluded",
+            ("sameclock p0 p1 p2 p3 p4 p5",),
+            ("coll p0 p1 p2",),
+            (),
+        ),
+    ]
+    native_idx = ShortDerivationIndex(rules, max_premises=4, rounds=4, match_budget=256)
+    assert native_idx._native_index is not None
+
+    monkeypatch.setattr(ShortDerivationIndex, "_build_native", lambda self: False)
+    py_idx = ShortDerivationIndex(rules, max_premises=4, rounds=4, match_budget=256)
+    assert py_idx._native_index is None
+    monkeypatch.undo()
+
+    full_live = {r.name: r for r in rules}
+    partial_live = {r.name: r for r in rules if r.name != "r_excluded"}
+    tracked_live = dict(partial_live)
+    native_idx.set_clean_live(full_live)
+    native_idx.track_live(tracked_live)
+
+    target_ok = Rule(
+        "target_ok",
+        (
+            "sameclock b c a e f d",
+            "cong g h a b",
+            "eqratio a b d e g h a d",
+            "simtri a b d e g h",
+        ),
+        ("midp a b d",),
+        (),
+    )
+    n_proof = native_idx.find(target_ok, full_live, candidate_limit=128, fact_limit=24)
+    p_proof = py_idx.find(target_ok, full_live, candidate_limit=128, fact_limit=24)
+    assert n_proof is not None and p_proof is not None
+
+    # Excluded via track_live and fallback dict / mark_stale
+    excl_target = Rule("t_excl", ("sameclock a b c d e f",), ("coll a b c",), ())
+    assert native_idx.find(excl_target, partial_live, candidate_limit=64) is None
+    assert native_idx.find(excl_target, tracked_live, candidate_limit=64) is None
+    assert py_idx.find(excl_target, partial_live, candidate_limit=64) is None
+    native_idx.mark_stale("r_sc")
+    assert native_idx.find(target_ok, tracked_live, candidate_limit=64) is None
+
+    # Body count multiplicity must reject 1 copy of cong
+    dup_target = Rule("t_dup", ("cong a b c d",), ("perp a b c d",), ())
+    assert native_idx.find(dup_target, full_live, candidate_limit=64) is None
+    assert py_idx.find(dup_target, full_live, candidate_limit=64) is None
+
+    # Tiny match_budget stops cleanly
+    tight_idx = ShortDerivationIndex(rules, max_premises=4, rounds=4, match_budget=1)
+    assert tight_idx.find(dup_target, full_live, candidate_limit=64) is None
+
+    # Direct & split-heads (`find_all_heads`)
+    multi_head = Rule(
+        "t_heads",
+        (
+            "sameclock a b c d e f",
+            "cong g h a b",
+            "eqratio a b d e g h a d",
+            "simtri a b d e g h",
+        ),
+        ("cong a b d e", "midp a b d"),
+        (),
+    )
+    assert (
+        native_idx.find_all_heads(multi_head, full_live, candidate_limit=64) is not None
+    )
+    assert py_idx.find_all_heads(multi_head, full_live, candidate_limit=64) is not None
+
+
+def test_short_rule_index_native_failed_at_retries_on_domain_change():
+    from newclid.discovery_experimental.compression.short_reduction import (
+        ShortDerivationIndex,
+    )
+    from newclid.discovery_experimental.compression.model import Rule
+
+    # a_maker matches round 1 but only yields already-known cong b c d e (recorded in failed_at);
+    # z_unlock adds cong a y a z so a_maker retries after cong domain changes and succeeds.
+    retry_rules = [
+        Rule(
+            "a_maker",
+            ("cong p0 p1 p0 p2", "cong p0 p3 p0 p4"),
+            ("cong p1 p2 p3 p4",),
+            (),
+        ),
+        Rule("z_unlock", ("midp p0 p1 p2",), ("cong p0 p1 p0 p2",), ()),
+    ]
+    idx = ShortDerivationIndex(retry_rules, max_premises=4, rounds=3, match_budget=64)
+    assert idx._native_index is not None
+    live = {r.name: r for r in retry_rules}
+    target = Rule(
+        "t_retry",
+        ("cong a b a c", "cong a d a e", "cong b c d e", "midp a y z"),
+        ("cong b c y z",),
+        (),
+    )
+    proof = idx.find(target, live, candidate_limit=64, fact_limit=12)
+    assert proof is not None
+
+
 def test_ddar_hard_timeout_seconds_exits_promptly():
     import time
 
@@ -1333,3 +1466,95 @@ def test_custom_combine_anchored_and_skip_full_bank():
         cfg_full,
     )
     assert solved_full
+
+
+def test_find_renamed_covered_indices_and_native_parity(monkeypatch):
+    import newclid.discovery_experimental.compression.coverage as cov
+    from newclid.discovery_experimental.compression.model import Rule
+
+    assert DDAR.find_renamed_covered_indices(0, [], [], 16) == []
+    # Include p10 alongside p2 to verify lexicographic point sorting matches Python.
+    rules = [
+        Rule(
+            "src_cong",
+            ("cong p0 p1 p10 p2",),
+            ("perp p0 p1 p10 p2",),
+            ("diff p0 p1",),
+        ),
+        Rule(
+            "cov_cong_extra",
+            ("cong p1 p0 p2 p10", "coll p0 p1 p3"),
+            ("perp p0 p1 p10 p2",),
+            ("diff p0 p1",),
+        ),
+        Rule(
+            "uncov_no_guard",
+            ("cong p1 p0 p2 p10", "coll p0 p1 p3"),
+            ("perp p0 p1 p10 p2",),
+            (),
+        ),
+        Rule(
+            "src_dup_a",
+            ("cong p0 p1 p2 p3", "cong p0 p1 p2 p4"),
+            ("coll p2 p3 p4",),
+            (),
+        ),
+        Rule(
+            "src_dup_b",
+            ("cong p0 p1 p2 p3",),
+            ("coll p2 p3 p4",),
+            (),
+        ),
+        Rule(
+            "cov_dup_match",
+            ("cong p5 p6 p7 p8", "cong p5 p6 p7 p9", "midp p10 p5 p6"),
+            ("coll p7 p8 p9",),
+            (),
+        ),
+    ]
+    native_kept = cov.remove_renamed_covered_rules(rules, candidate_limit=64)
+    monkeypatch.setattr(cov, "_remove_renamed_covered_native", lambda *_args: None)
+    python_kept = cov.remove_renamed_covered_rules(rules, candidate_limit=64)
+    assert native_kept == python_kept
+    kept_names = {rule.name for rule in native_kept}
+    assert "cov_cong_extra" not in kept_names
+    assert "uncov_no_guard" in kept_names
+    assert "cov_dup_match" not in kept_names
+
+    monkeypatch.undo()
+    # candidate_limit=1 exhausts budget on skipped candidates when charge_skipped=True.
+    rules_budget = [
+        Rule("s0", ("cong p0 p1 p2 p3", "coll p0 p1 p4"), ("perp p0 p1 p2 p3",), ()),
+        Rule("s1", ("cong p0 p1 p2 p3", "midp p4 p0 p1"), ("perp p0 p1 p2 p3",), ()),
+        Rule(
+            "t_needs_s1",
+            ("cong p5 p6 p7 p8", "midp p9 p5 p6", "perp p5 p9 p7 p8"),
+            ("perp p5 p6 p7 p8",),
+            (),
+        ),
+    ]
+    for limit in (1, 8):
+        native_b = cov.remove_renamed_covered_rules(rules_budget, candidate_limit=limit)
+        monkeypatch.setattr(cov, "_remove_renamed_covered_native", lambda *_args: None)
+        python_b = cov.remove_renamed_covered_rules(rules_budget, candidate_limit=limit)
+        monkeypatch.undo()
+        assert native_b == python_b
+
+    # Verify fallback when group size >= _NATIVE_COVERAGE_MIN_GROUP (64) does not recurse infinitely.
+    large_group = [
+        Rule(
+            f"lg_{i}",
+            ("cong p0 p1 p2 p3",)
+            if i == 0
+            else ("cong p0 p1 p2 p3", f"coll p0 p1 p{4 + i}"),
+            ("perp p0 p1 p2 p3",),
+            (),
+        )
+        for i in range(70)
+    ]
+    native_large = cov.remove_renamed_covered_rules(large_group, candidate_limit=32)
+    monkeypatch.setattr(cov, "_remove_renamed_covered_native", lambda *_args: None)
+    python_large = cov.remove_renamed_covered_rules(large_group, candidate_limit=32)
+    monkeypatch.undo()
+    assert native_large == python_large
+    assert len(native_large) == 1
