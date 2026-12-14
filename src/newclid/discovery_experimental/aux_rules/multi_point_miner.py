@@ -23,6 +23,7 @@ from .miner import (
     AuxRule,
     _extract_candidate_premise_sets,
     _extract_problem_facts_and_coords,
+    _extract_raw_goal,
 )
 
 # Pattern key: (premises, ((x0, cons0), (x1, cons1), ..., (x_{k-1}, cons_{k-1})))
@@ -115,14 +116,6 @@ def _canonicalize_multi_point_pattern(
         for i, (_, cons) in enumerate(aux_chain)
     )
     return ren_prems, ren_chain
-
-
-def _extract_raw_goal(record: dict) -> list[str]:
-    _, _, goal_text = section(record["llm_input_renamed"], "problem").partition("?")
-    goals = [normalize_fact(" ".join(b.split())) for b, _ in _FACT.findall(goal_text)]
-    if not goals and goal_text.strip():
-        goals = [normalize_fact(" ".join(goal_text.strip().split()))]
-    return [g for g in goals if g]
 
 
 def _mine_multi_point_chunk(
@@ -422,15 +415,13 @@ def mine_multi_point_aux_rules(
     bank_dir: Path | None,
     raw_proofs_path: Path,
     *,
-    source_candidates_dir: Path | None = None,
     min_aux_points: int = 2,
     max_aux_points: int = 4,
     min_support: int = 3,
-    max_candidates: int = 20000,
+    max_candidates: int | None = None,
     max_avg_triggers: float = 0.35,
     min_reverse_solved: int = 1,
     set_cover_prune: bool = False,
-    calib_problems: int = 300,
     workers: int = 1,
 ) -> list[AuxRule]:
     """Mine strictly minimal k-point (min_aux_points..max_aux_points) Tier-2 aux rules.
@@ -438,6 +429,7 @@ def mine_multi_point_aux_rules(
     When ``bank_dir`` is None, mines directly across all multi-point raw proofs in
     ``raw_proofs_path`` (unlocking all 2/3/4-point proofs regardless of Tier-1 pruning).
     """
+    calib_problems = 300
     use_raw_directly = bank_dir is None
     pruned_ids: set[str] = set()
     pruned_rules_by_id: dict[str, tuple[list[str], list[str]]] = {}
@@ -461,46 +453,40 @@ def mine_multi_point_aux_rules(
                     concs = [c.strip() for c in parts[2].split(",") if c.strip()]
                     pruned_rules_by_id[rid] = (prems, concs)
 
-        cand_dirs = [bank_dir] + (
-            [source_candidates_dir] if source_candidates_dir else []
-        )
-        for cdir in cand_dirs:
-            for fname in ("certified-candidates.jsonl", "candidates.jsonl"):
-                if len(line_to_rids) >= len(pruned_ids) and len(rid_coords) >= len(
-                    pruned_ids
-                ):
-                    break
-                fp = cdir / fname
-                if not fp.exists():
+        for fname in ("certified-candidates.jsonl", "candidates.jsonl"):
+            if len(line_to_rids) >= len(pruned_ids) and len(rid_coords) >= len(
+                pruned_ids
+            ):
+                break
+            fp = bank_dir / fname
+            if not fp.exists():
+                continue
+            for line in fp.open():
+                fast_rid = None
+                if line.startswith('{"rule_id": "'):
+                    end = line.find('"', 13)
+                    if end != -1:
+                        fast_rid = line[13:end]
+                else:
+                    idx_r = line.find('"rule": "')
+                    if idx_r != -1:
+                        bar = line.find("|", idx_r + 9)
+                        if bar != -1:
+                            fast_rid = line[idx_r + 9 : bar]
+                if fast_rid is not None and fast_rid not in pruned_ids:
                     continue
-                for line in fp.open():
-                    fast_rid = None
-                    if line.startswith('{"rule_id": "'):
-                        end = line.find('"', 13)
-                        if end != -1:
-                            fast_rid = line[13:end]
-                    else:
-                        idx_r = line.find('"rule": "')
-                        if idx_r != -1:
-                            bar = line.find("|", idx_r + 9)
-                            if bar != -1:
-                                fast_rid = line[idx_r + 9 : bar]
-                    if fast_rid is not None and fast_rid not in pruned_ids:
-                        continue
-                    row = json.loads(line)
-                    rid = (row.get("rule") or "").split("|", 1)[0] or row.get("rule_id")
-                    if rid in pruned_ids:
-                        if "line" in row and rid not in line_to_rids.get(
-                            row["line"], ()
-                        ):
-                            line_to_rids[int(row["line"])].append(rid)
-                        if "points" in row and rid not in rid_coords:
-                            pts = row["points"]
-                            rid_coords[rid] = (
-                                [(p["name"], float(p["x"]), float(p["y"])) for p in pts]
-                                if (pts and isinstance(pts[0], dict))
-                                else [(p[0], float(p[1]), float(p[2])) for p in pts]
-                            )
+                row = json.loads(line)
+                rid = (row.get("rule") or "").split("|", 1)[0] or row.get("rule_id")
+                if rid in pruned_ids:
+                    if "line" in row and rid not in line_to_rids.get(row["line"], ()):
+                        line_to_rids[int(row["line"])].append(rid)
+                    if "points" in row and rid not in rid_coords:
+                        pts = row["points"]
+                        rid_coords[rid] = (
+                            [(p["name"], float(p["x"]), float(p["y"])) for p in pts]
+                            if (pts and isinstance(pts[0], dict))
+                            else [(p[0], float(p[1]), float(p[2])) for p in pts]
+                        )
 
     calib_diagrams: list[tuple[list[str], dict[str, PointCoord]]] = []
     needed_lines = set(line_to_rids.keys())
@@ -615,32 +601,39 @@ def mine_multi_point_aux_rules(
             idx += 1
         return out_sel
 
-    by_k_pats: dict[int, list[tuple[MultiAuxPattern, int]]] = defaultdict(list)
-    for pat, sup in pattern_counts.most_common():
-        if sup >= min_support:
-            by_k_pats[len(pat[1])].append((pat, sup))
-    ranked_pats: list[tuple[MultiAuxPattern, int]] = []
-    n_ks = max(len(by_k_pats), 1)
-    if n_ks == 1:
-        for items in by_k_pats.values():
-            ranked_pats.extend(_select_diverse(items, max_candidates))
+    if max_candidates is None:
+        ranked_pats = [
+            (pat, sup)
+            for pat, sup in pattern_counts.most_common()
+            if sup >= min_support
+        ]
     else:
-        # Reserve 60% for k=2, 28% for k=3, 12% for k>=4 (or evenly split remaining)
-        quotas = {2: int(max_candidates * 0.60), 3: int(max_candidates * 0.28)}
-        used = 0
-        for k_val in sorted(by_k_pats):
-            q = quotas.get(k_val, max(max_candidates - used, max_candidates // 8))
-            take = _select_diverse(by_k_pats[k_val], q)
-            ranked_pats.extend(take)
-            used += len(take)
-        if len(ranked_pats) < max_candidates:
-            seen_sel = {p for p, _ in ranked_pats}
-            for pat, sup in pattern_counts.most_common():
-                if sup < min_support or pat in seen_sel:
-                    continue
-                ranked_pats.append((pat, sup))
-                if len(ranked_pats) >= max_candidates:
-                    break
+        by_k_pats: dict[int, list[tuple[MultiAuxPattern, int]]] = defaultdict(list)
+        for pat, sup in pattern_counts.most_common():
+            if sup >= min_support:
+                by_k_pats[len(pat[1])].append((pat, sup))
+        ranked_pats = []
+        n_ks = max(len(by_k_pats), 1)
+        if n_ks == 1:
+            for items in by_k_pats.values():
+                ranked_pats.extend(_select_diverse(items, max_candidates))
+        else:
+            # Reserve 60% for k=2, 28% for k=3, 12% for k>=4 (or evenly split remaining)
+            quotas = {2: int(max_candidates * 0.60), 3: int(max_candidates * 0.28)}
+            used = 0
+            for k_val in sorted(by_k_pats):
+                q = quotas.get(k_val, max(max_candidates - used, max_candidates // 8))
+                take = _select_diverse(by_k_pats[k_val], q)
+                ranked_pats.extend(take)
+                used += len(take)
+            if len(ranked_pats) < max_candidates:
+                seen_sel = {p for p, _ in ranked_pats}
+                for pat, sup in pattern_counts.most_common():
+                    if sup < min_support or pat in seen_sel:
+                        continue
+                    ranked_pats.append((pat, sup))
+                    if len(ranked_pats) >= max_candidates:
+                        break
 
     if not ranked_pats:
         return []
@@ -742,46 +735,112 @@ def mine_multi_point_aux_rules(
     return compressed
 
 
-def mine_two_point_aux_rules(
-    bank_dir: Path,
-    raw_proofs_path: Path,
-    *,
-    source_candidates_dir: Path | None = None,
-    min_support: int = 3,
-    max_candidates: int = 15000,
-    max_avg_triggers: float = 0.35,
-    min_reverse_solved: int = 1,
-    set_cover_prune: bool = False,
-    calib_problems: int = 300,
-    workers: int = 1,
-) -> list[AuxRule]:
-    """Backward-compatible wrapper mining strictly incremental 2-point Tier-2 rules."""
-    return mine_multi_point_aux_rules(
-        bank_dir,
-        raw_proofs_path,
-        source_candidates_dir=source_candidates_dir,
-        min_aux_points=2,
-        max_aux_points=2,
-        min_support=min_support,
-        max_candidates=max_candidates,
-        max_avg_triggers=max_avg_triggers,
-        min_reverse_solved=min_reverse_solved,
-        calib_problems=calib_problems,
-        workers=workers,
-    )
-
-
-def compress_multi_point_aux_rules(rules: list[AuxRule]) -> list[AuxRule]:
-    """Strictly lossless premise-subsumption compression for k-point (k >= 2) AuxRules.
-
-    Removes rule B if an already-kept rule A with the same k has expand_aux_premises(A.premises)
-    isomorphically embedded in expand_aux_premises(B.premises) while producing the identical
-    k-point construction chain (including swapped (x1, x0) when k=2 and independent).
-    """
-    if len(rules) <= 1:
-        return list(rules)
+def _is_subsumed_by_1pt_sym(
+    cand: AuxRule,
+    r1_index: list[tuple[AuxRule, tuple, frozenset[str]]],
+) -> bool:
+    """Return True if an independent k-pt rule is 100% covered by one 1-pt rule's sym: expansion."""
     from ..compression.matching import build_match_options, extract_literals, find_match
     from ..compression.model import Rule
+
+    if not cand.extra_aux or not r1_index:
+        return False
+    seen_ax = {cand.aux_point}
+    steps = [(cand.aux_point, cand.construct)] + list(cand.extra_aux)
+    for ax, cons in cand.extra_aux:
+        if ({pt for c in cons for pt in point_names(c)} - {ax}) & seen_ax:
+            return False
+        seen_ax.add(ax)
+    # Two steps with identical anchor predicates up to aux_i <-> aux_j represent
+    # two intersection roots of the same locus; a 1-pt rule only picks one root.
+    canon_step_sigs = [
+        frozenset(
+            normalize_fact(
+                " ".join(
+                    (
+                        parse_predicate(c)[0],
+                        *("_AUX_" if x == ax_s else x for x in parse_predicate(c)[1]),
+                    )
+                )
+            )
+            for c in cons
+        )
+        for ax_s, cons in steps
+    ]
+    if len(set(canon_step_sigs)) < len(steps):
+        return False
+    c_exp = expand_aux_premises(cand.premises)
+    c_kinds = frozenset(f.split()[0] for f in c_exp)
+    c_tgt = build_match_options(extract_literals(Rule("t", tuple(c_exp), (), ())))
+    step_sets = [frozenset(normalize_fact(c) for c in cons) for _, cons in steps]
+    for a_rule, a_lits, a_kinds in r1_index:
+        if not (a_kinds <= c_kinds):
+            continue
+        covered_steps: set[int] = set()
+        used_anchors: set[tuple[tuple[str, str], ...]] = set()
+
+        def _accept(mapping: dict[str, str]) -> bool:
+            anchor_sig = tuple(sorted(mapping.items()))
+            if anchor_sig in used_anchors:
+                return False
+            for idx_s, (ax_s, _) in enumerate(steps):
+                if idx_s in covered_steps:
+                    continue
+                m2 = dict(mapping)
+                m2[a_rule.aux_point] = ax_s
+                mapped_cons = frozenset(
+                    normalize_fact(
+                        " ".join(
+                            (
+                                parse_predicate(c)[0],
+                                *(m2.get(x, x) for x in parse_predicate(c)[1]),
+                            )
+                        )
+                    )
+                    for c in a_rule.construct
+                )
+                if mapped_cons == step_sets[idx_s]:
+                    covered_steps.add(idx_s)
+                    used_anchors.add(anchor_sig)
+                    break
+            return len(covered_steps) == len(steps)
+
+        find_match(a_lits, c_tgt, remaining=128, accept=_accept, charge_skipped=False)
+        if len(covered_steps) == len(steps):
+            return True
+    return False
+
+
+def compress_multi_point_aux_rules(
+    rules: list[AuxRule],
+    *,
+    one_point_rules: list[AuxRule] | None = None,
+) -> list[AuxRule]:
+    """Strictly lossless premise-subsumption compression for k-point (k >= 2) AuxRules.
+
+    Removes rule B if:
+    1) B has independent parallel steps 100% covered by a single 1-pt rule's sym: expansion, or
+    2) an already-kept rule A with the same k has expand_aux_premises(A.premises)
+       isomorphically embedded in expand_aux_premises(B.premises) while producing the identical
+       k-point construction chain under any valid permutation of (x0, ..., x_{k-1}).
+    """
+    if not rules:
+        return []
+    from itertools import permutations
+    from ..compression.matching import build_match_options, extract_literals, find_match
+    from ..compression.model import Rule
+
+    r1_index: list[tuple[AuxRule, tuple, frozenset[str]]] = []
+    if one_point_rules:
+        for a in one_point_rules:
+            if not a.extra_aux:
+                r1_index.append(
+                    (
+                        a,
+                        tuple(extract_literals(Rule(a.rule_id, a.premises, (), ()))),
+                        frozenset(p.split()[0] for p in a.premises),
+                    )
+                )
 
     order = sorted(
         rules,
@@ -790,6 +849,7 @@ def compress_multi_point_aux_rules(rules: list[AuxRule]) -> list[AuxRule]:
             len(r.premises),
             -r.yield_per_trigger,
             -r.reverse_solved,
+            -r.support,
             r.rule_id,
         ),
     )
@@ -811,15 +871,20 @@ def compress_multi_point_aux_rules(rules: list[AuxRule]) -> list[AuxRule]:
         if not cand.extra_aux:
             kept.append(cand)
             continue
+        if r1_index and _is_subsumed_by_1pt_sym(cand, r1_index):
+            continue
         k_pts = 1 + len(cand.extra_aux)
         c_exp = expand_aux_premises(cand.premises)
         c_kinds = frozenset(f.split()[0] for f in c_exp)
         c_tgt = build_match_options(extract_literals(Rule("t", tuple(c_exp), (), ())))
         c_ax_names = (cand.aux_point,) + tuple(ax for ax, _ in cand.extra_aux)
-        c_cons_sets = (frozenset(cand.construct),) + tuple(
-            frozenset(cs) for _, cs in cand.extra_aux
+        c_cons_sets = (frozenset(normalize_fact(c) for c in cand.construct),) + tuple(
+            frozenset(normalize_fact(c) for c in cs) for _, cs in cand.extra_aux
         )
         subsumed = False
+        perms = (
+            tuple(permutations(range(k_pts))) if k_pts <= 4 else (tuple(range(k_pts)),)
+        )
 
         for k_rule, k_kinds, k_lits, k_ax_names, k_parsed_steps in kept_meta_by_k[
             k_pts
@@ -830,36 +895,20 @@ def compress_multi_point_aux_rules(rules: list[AuxRule]) -> list[AuxRule]:
 
             def _check(mapping: dict[str, str]) -> bool:
                 nonlocal found
-                # Direct orientation: k_ax_names[i] -> c_ax_names[i]
-                dir_map = dict(mapping)
-                for ka, ca in zip(k_ax_names, c_ax_names):
-                    dir_map[ka] = ca
-                if all(
-                    frozenset(
-                        normalize_fact(
-                            " ".join((k, *(dir_map.get(a, a) for a in args)))
+                for perm in perms:
+                    pmap = dict(mapping)
+                    for i, ka in enumerate(k_ax_names):
+                        pmap[ka] = c_ax_names[perm[i]]
+                    if all(
+                        frozenset(
+                            normalize_fact(
+                                " ".join((k, *(pmap.get(a, a) for a in args)))
+                            )
+                            for k, args in step_pc
                         )
-                        for k, args in step_pc
-                    )
-                    == c_cons_sets[i]
-                    for i, step_pc in enumerate(k_parsed_steps)
-                ):
-                    found = True
-                    return True
-                # Swapped orientation for k=2
-                if k_pts == 2:
-                    sw_map = dict(mapping)
-                    sw_map[k_ax_names[0]] = c_ax_names[1]
-                    sw_map[k_ax_names[1]] = c_ax_names[0]
-                    m0 = frozenset(
-                        normalize_fact(" ".join((k, *(sw_map.get(a, a) for a in args))))
-                        for k, args in k_parsed_steps[0]
-                    )
-                    m1 = frozenset(
-                        normalize_fact(" ".join((k, *(sw_map.get(a, a) for a in args))))
-                        for k, args in k_parsed_steps[1]
-                    )
-                    if m0 == c_cons_sets[1] and m1 == c_cons_sets[0]:
+                        == c_cons_sets[perm[i]]
+                        for i, step_pc in enumerate(k_parsed_steps)
+                    ):
                         found = True
                         return True
                 return False
@@ -888,6 +937,3 @@ def compress_multi_point_aux_rules(rules: list[AuxRule]) -> list[AuxRule]:
         reverse=True,
     )
     return kept
-
-
-compress_two_point_aux_rules = compress_multi_point_aux_rules
