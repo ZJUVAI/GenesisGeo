@@ -50,13 +50,12 @@ ostream &Cong::print(ostream &os) const
 
 vector<unique_ptr<Equation>> Cong::as_equation_dist(bool exp) const
 {
-    if(!exp)
-    {
-        return {};
-    }
     vector<unique_ptr<Equation>> result;
     result.push_back(make_unique<Equation>(Equation({Term(_left), -Term(_right)})));
-    result.push_back(make_unique<Equation>(Equation({Term({_left, _left}), -Term({_right, _right})})));
+    if (exp)
+    {
+        result.push_back(make_unique<Equation>(Equation({Term({_left, _left}), -Term({_right, _right})})));
+    }
     return result;
 }
 

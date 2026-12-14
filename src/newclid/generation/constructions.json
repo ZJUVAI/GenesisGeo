@@ -80,7 +80,7 @@
     "INTERSECT",
     "BASIC_FREE"
   ],
-  "construction_arg_repetition": 0.0,
+  "construction_arg_repetition": 0.35,
   "construction_weights": {
     "_comment": "Relative sampling weights (default=1.0). Higher = more common. SOFT biases, not hard constraints.",
     "triangle": 2.0,

@@ -1158,6 +1158,40 @@ extern "C"
                                       std::move(goals), bank.rules, max_level, config, timeout_seconds);
     }
 
+    pair<bool, int> run_ddar_multi_branches(
+        const vector<tuple<string, double, double>> &base_points,
+        const vector<pair<string, vector<string>>> &base_premises,
+        const vector<pair<string, vector<string>>> &goals,
+        const vector<fast_ddar::MultiBranch> &branches,
+        int max_level,
+        double timeout_seconds = 0.0)
+    {
+        py::gil_scoped_release release;
+        auto res = fast_ddar::score_multi_branches_proto(
+            base_points, base_premises, goals, branches,
+            std::max(max_level * 4, 16), timeout_seconds, false, false);
+        if (res.status == 1)
+            return make_pair(true, res.win_idx < 0 ? 0 : res.win_idx);
+        return make_pair(false, res.status == -1 ? -2 : -1);
+    }
+
+    tuple<int, int, vector<tuple<int, int, int, int>>, vector<vector<uint64_t>>>
+    score_ddar_multi_branches(
+        const vector<tuple<string, double, double>> &base_points,
+        const vector<pair<string, vector<string>>> &base_premises,
+        const vector<pair<string, vector<string>>> &goals,
+        const vector<fast_ddar::MultiBranch> &branches,
+        int max_level,
+        double timeout_seconds = 0.0,
+        bool return_keys = false)
+    {
+        py::gil_scoped_release release;
+        auto res = fast_ddar::score_multi_branches_proto(
+            base_points, base_premises, goals, branches,
+            std::max(max_level * 4, 16), timeout_seconds, true, return_keys);
+        return make_tuple(res.status, res.win_idx, std::move(res.scores), std::move(res.delta_keys));
+    }
+
     pair<bool, int> run_ddar_aux_branches(
         const string &name,
         const vector<tuple<string, double, double>> &base_points,
@@ -1624,6 +1658,13 @@ PYBIND11_MODULE(DDAR, m)
           py::arg("name"), py::arg("base_points"), py::arg("base_premises"), py::arg("goals"),
           py::arg("branches"), py::arg("bank"), py::arg("max_level"), py::arg("config"),
           py::arg("timeout_seconds") = 0.0);
+    m.def("run_ddar_multi_branches", &run_ddar_multi_branches,
+          py::arg("base_points"), py::arg("base_premises"), py::arg("goals"),
+          py::arg("branches"), py::arg("max_level"), py::arg("timeout_seconds") = 0.0);
+    m.def("score_ddar_multi_branches", &score_ddar_multi_branches,
+          py::arg("base_points"), py::arg("base_premises"), py::arg("goals"),
+          py::arg("branches"), py::arg("max_level"),
+          py::arg("timeout_seconds") = 0.0, py::arg("return_keys") = false);
 
     m.def("run_ddar_with_custom_theorems", &run_ddar_with_custom_theorems,
           "Run DDAR with custom theorems",

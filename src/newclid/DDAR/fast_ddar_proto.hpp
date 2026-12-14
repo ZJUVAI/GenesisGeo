@@ -1793,6 +1793,241 @@ inline std::pair<bool, int> run_aux_branches_proto(
     return {st == 1, st == 1 ? idx : -1};
 }
 
+inline int pred_arity(PredKind k) noexcept
+{
+    switch (k)
+    {
+    case P_EQPOINT:
+        return 2;
+    case P_COLL:
+    case P_MIDP:
+        return 3;
+    case P_PARA:
+    case P_PERP:
+    case P_CONG:
+    case P_CYCLIC:
+    case P_CIRCLE:
+        return 4;
+    case P_SIMTRI:
+    case P_SIMTRIR:
+    case P_CONTRI:
+    case P_CONTRIR:
+        return 6;
+    case P_EQANGLE:
+    case P_EQRATIO:
+        return 8;
+    default:
+        return 0;
+    }
+}
+
+using MultiBranch = std::pair<
+    std::vector<std::tuple<std::string, double, double>>,
+    std::vector<std::pair<std::string, std::vector<std::string>>>>;
+
+struct MultiBranchScoreResult
+{
+    int status{0}; // 1=solved (win_idx=-1 if base solved), 0=unsolved, -1=unsupported
+    int win_idx{-1};
+    std::vector<std::tuple<int, int, int, int>> scores; // (nov_goal_hi, nov_goal, nov_base_hi, nov_base)
+    std::vector<std::vector<uint64_t>> delta_keys;
+};
+
+// Batch evaluate and optionally score multi-point auxiliary branches via O(1) FastState value copy.
+inline MultiBranchScoreResult score_multi_branches_proto(
+    const std::vector<std::tuple<std::string, double, double>> &base_points,
+    const std::vector<std::pair<std::string, std::vector<std::string>>> &base_premises,
+    const std::vector<std::pair<std::string, std::vector<std::string>>> &goals,
+    const std::vector<MultiBranch> &branches,
+    int max_rounds,
+    double timeout_seconds,
+    bool compute_scores,
+    bool return_keys)
+{
+    MultiBranchScoreResult out;
+    const int B = static_cast<int>(base_points.size());
+    if (B == 0 || B + 1 >= MAX_PTS || goals.empty())
+    {
+        out.status = -1;
+        return out;
+    }
+
+    std::unordered_map<std::string, uint8_t> pt_id;
+    pt_id.reserve(MAX_PTS);
+    double xs[MAX_PTS], ys[MAX_PTS];
+    for (int i = 0; i < B; ++i)
+    {
+        pt_id[std::get<0>(base_points[i])] = static_cast<uint8_t>(i);
+        xs[i] = std::get<1>(base_points[i]);
+        ys[i] = std::get<2>(base_points[i]);
+    }
+    FastGeom base_g;
+    base_g.init(B, xs, ys);
+
+    FastState base_st;
+    std::vector<uint32_t> goal_ids;
+    uint64_t goal_mask = 0;
+    bool has_circle_goal = false;
+    for (const auto &[k, args] : goals)
+    {
+        if (k == "circle") has_circle_goal = true;
+        for (const auto &a : args)
+        {
+            auto it = pt_id.find(a);
+            if (it != pt_id.end() && it->second < 64)
+                goal_mask |= (1ULL << it->second);
+        }
+        uint64_t fk = 0;
+        if (!parse_fact_key(k, args, pt_id, fk))
+        {
+            out.status = -1;
+            return out;
+        }
+        goal_ids.push_back(base_st.intern_fact(fk));
+    }
+    match_base(base_st, base_g, true, true, has_circle_goal);
+
+    std::vector<uint32_t> queue;
+    queue.reserve(512);
+    for (const auto &[k, args] : base_premises)
+    {
+        if (k == "circle" && args.size() >= 3)
+        {
+            auto it0 = pt_id.find(args[0]);
+            auto it1 = pt_id.find(args[1]);
+            if (it0 != pt_id.end() && it1 != pt_id.end())
+            {
+                for (size_t pos = 2; pos < args.size(); ++pos)
+                {
+                    auto it2 = pt_id.find(args[pos]);
+                    if (it2 != pt_id.end())
+                        base_st.prove_fact(base_st.intern_fact(k_cong(it0->second, it1->second, it0->second, it2->second)), base_g, queue);
+                }
+            }
+            continue;
+        }
+        uint64_t fk = 0;
+        if (parse_fact_key(k, args, pt_id, fk))
+            base_st.prove_fact(base_st.intern_fact(fk), base_g, queue);
+    }
+
+    const bool has_dl = timeout_seconds > 0.0;
+    const auto base_dl = std::chrono::steady_clock::now() +
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(std::max(timeout_seconds * 4.0, 0.2)));
+    const int eff_rounds = std::max(max_rounds, 12);
+    if (base_st.run_closure(base_g, goal_ids, queue, eff_rounds, base_dl, has_dl))
+    {
+        out.status = 1;
+        out.win_idx = -1;
+        return out;
+    }
+
+    if (compute_scores)
+    {
+        out.scores.resize(branches.size(), {0, 0, 0, 0});
+        if (return_keys)
+            out.delta_keys.resize(branches.size());
+    }
+    const size_t base_n = base_st.fact_keys.size();
+
+    for (size_t idx = 0; idx < branches.size(); ++idx)
+    {
+        const auto &extra_pts = branches[idx].first;
+        const auto &extra_prems = branches[idx].second;
+        const int K = static_cast<int>(extra_pts.size());
+        if (K == 0 || B + K >= MAX_PTS) continue;
+
+        FastGeom g = base_g;
+        FastState st = base_st;
+        for (int p = 0; p < K; ++p)
+        {
+            const int pid = B + p;
+            g.add_point(pid, std::get<1>(extra_pts[p]), std::get<2>(extra_pts[p]));
+            pt_id[std::get<0>(extra_pts[p])] = static_cast<uint8_t>(pid);
+            match_incremental(st, g, pid);
+        }
+
+        queue.clear();
+        for (const auto &[k, args] : extra_prems)
+        {
+            if (k == "circle" && args.size() >= 3)
+            {
+                auto it0 = pt_id.find(args[0]);
+                auto it1 = pt_id.find(args[1]);
+                if (it0 != pt_id.end() && it1 != pt_id.end())
+                {
+                    for (size_t pos = 2; pos < args.size(); ++pos)
+                    {
+                        auto it2 = pt_id.find(args[pos]);
+                        if (it2 != pt_id.end())
+                            st.prove_fact(st.intern_fact(k_cong(it0->second, it1->second, it0->second, it2->second)), g, queue);
+                    }
+                }
+                continue;
+            }
+            uint64_t fk = 0;
+            if (parse_fact_key(k, args, pt_id, fk))
+                st.prove_fact(st.intern_fact(fk), g, queue);
+        }
+        for (int p = 0; p < K; ++p)
+            pt_id.erase(std::get<0>(extra_pts[p]));
+
+        const auto dl = std::chrono::steady_clock::now() +
+            std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::duration<double>(timeout_seconds));
+        if (st.run_closure(g, goal_ids, queue, eff_rounds, dl, has_dl))
+        {
+            out.status = 1;
+            out.win_idx = static_cast<int>(idx);
+            return out;
+        }
+
+        if (compute_scores)
+        {
+            int nov_goal_hi = 0, nov_goal = 0, nov_base_hi = 0, nov_base = 0;
+            std::vector<uint64_t> *keys_ptr = return_keys ? &out.delta_keys[idx] : nullptr;
+            const size_t cur_n = st.fact_keys.size();
+            for (size_t fid = 0; fid < cur_n; ++fid)
+            {
+                if (!st.fact_proved[fid]) continue;
+                if (fid < base_n && base_st.fact_proved[fid]) continue;
+                const uint64_t fk = st.fact_keys[fid];
+                const PredKind pk = key_kind(fk);
+                const int ar = pred_arity(pk);
+                if (ar <= 0) continue;
+                bool all_base = true;
+                bool has_goal = false;
+                for (int a = 0; a < ar; ++a)
+                {
+                    const uint8_t pt = key_pt(fk, a);
+                    if (pt >= B)
+                    {
+                        all_base = false;
+                        break;
+                    }
+                    if ((goal_mask >> pt) & 1ULL)
+                        has_goal = true;
+                }
+                if (!all_base) continue;
+                ++nov_base;
+                const bool is_hi = (pk != P_COLL);
+                if (is_hi) ++nov_base_hi;
+                if (has_goal)
+                {
+                    ++nov_goal;
+                    if (is_hi) ++nov_goal_hi;
+                }
+                if (keys_ptr != nullptr)
+                    keys_ptr->push_back(fk);
+            }
+            out.scores[idx] = {nov_goal_hi, nov_goal, nov_base_hi, nov_base};
+        }
+    }
+    out.status = 0;
+    return out;
+}
+
 } // namespace fast_ddar
 
 #endif // FAST_DDAR_PROTO_HPP

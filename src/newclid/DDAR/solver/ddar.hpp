@@ -55,6 +55,24 @@ private:
     std::unordered_map<std::string, uint32_t> _rule_name_ids;
     std::vector<Proof *> _app_proofs;
     std::vector<Application> _applications;
+    std::vector<std::vector<uint32_t>> _pending_by_point;
+    std::vector<uint32_t> _active_pending;
+    int32_t _activated_pt_idx{-1};
+
+    void register_pending_application(uint32_t app_idx, int32_t max_pt_idx)
+    {
+        if (max_pt_idx <= _activated_pt_idx)
+        {
+            _active_pending.push_back(app_idx);
+            return;
+        }
+        const size_t bucket_idx = static_cast<size_t>(max_pt_idx);
+        if (_pending_by_point.size() <= bucket_idx)
+        {
+            _pending_by_point.resize(bucket_idx + 1);
+        }
+        _pending_by_point[bucket_idx].push_back(app_idx);
+    }
 
     std::unordered_map<std::string, std::unique_ptr<Proof>> _statement_proofs;
 

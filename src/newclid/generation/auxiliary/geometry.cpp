@@ -120,20 +120,18 @@ bool check_on_line_constraint(
     for (const auto& [_, line_points] : all_lines) {
         if (line_points.size() < 2) continue;
 
-        // Skip if this line is a subset of any excluded line
+        // Skip if this line contains all points of any excluded line (zero-alloc check)
         bool excluded = false;
         for (const auto& curr : current_lines) {
-            std::set<std::string> curr_set(curr.begin(), curr.end());
-            std::set<std::string> line_set(line_points.begin(), line_points.end());
-            // Check if line_set contains all elements of curr_set
+            if (curr.size() > line_points.size()) continue;
             bool contains_all = true;
-            for (const auto& p : curr_set) {
-                if (line_set.find(p) == line_set.end()) {
+            for (const auto& p : curr) {
+                if (std::find(line_points.begin(), line_points.end(), p) == line_points.end()) {
                     contains_all = false;
                     break;
                 }
             }
-            if (contains_all && curr_set.size() <= line_set.size()) {
+            if (contains_all) {
                 excluded = true;
                 break;
             }
@@ -726,8 +724,26 @@ PotentialPoints add_potential_points(
         if (t == 0 || t == 1 || t == 2) needs_rounded = true;
     }
 
-    if (needs_lines) lines_data = lines(point_names, coords);
-    if (needs_circles) circles_data = circles(point_names, coords);
+    if (needs_lines) {
+        lines_data = lines(point_names, coords);
+        constexpr size_t MAX_AUX_LINES = 250;
+        if (lines_data.size() > MAX_AUX_LINES) {
+            auto split = std::partition(lines_data.begin(), lines_data.end(),
+                [](const auto& l) { return l.second.size() >= 3; });
+            std::shuffle(split, lines_data.end(), gen);
+            lines_data.resize(MAX_AUX_LINES);
+        }
+    }
+    if (needs_circles) {
+        circles_data = circles(point_names, coords);
+        constexpr size_t MAX_AUX_CIRCLES = 250;
+        if (circles_data.size() > MAX_AUX_CIRCLES) {
+            auto split = std::partition(circles_data.begin(), circles_data.end(),
+                [](const auto& c) { return std::get<3>(c).size() >= 4; });
+            std::shuffle(split, circles_data.end(), gen);
+            circles_data.resize(MAX_AUX_CIRCLES);
+        }
+    }
     if (needs_rounded) {
         for (const auto& name : point_names) {
             rounded_coords[name] = round_coord(coords.at(name));

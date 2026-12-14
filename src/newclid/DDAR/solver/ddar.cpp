@@ -196,11 +196,13 @@ DDARSolver::DDARSolver(Problem *problem, const std::map<std::string, bool> &conf
         const size_t proof_offset = _app_proofs.size();
         _app_proofs.insert(_app_proofs.end(), hyps.begin(), hyps.end());
         _app_proofs.insert(_app_proofs.end(), concs.begin(), concs.end());
+        const uint32_t app_idx = static_cast<uint32_t>(_applications.size());
         _applications.emplace_back(
             this, sa.rule_id, proof_offset,
             static_cast<uint16_t>(hyps.size()),
             static_cast<uint16_t>(concs.size()),
             sa.max_pt_idx);
+        register_pending_application(app_idx, sa.max_pt_idx);
     }
     if (g_ddar_profile.enabled) g_ddar_profile.total_apps += _applications.size();
 
@@ -251,20 +253,50 @@ bool DDARSolver::run_level(const Point &max_pt)
     // }
 
     const int32_t max_pt_idx = _problem->point_index(max_pt);
-    size_t const n = _applications.size();
-    for (size_t i = 0; i < n; i++)
+    if (max_pt_idx > _activated_pt_idx)
     {
-        if ((i & 255u) == 0u && deadline_exceeded())
+        const int32_t limit = std::min(max_pt_idx, static_cast<int32_t>(_pending_by_point.size()) - 1);
+        for (int32_t p = _activated_pt_idx + 1; p <= limit; ++p)
         {
+            auto &bucket = _pending_by_point[static_cast<size_t>(p)];
+            if (!bucket.empty())
+            {
+                _active_pending.insert(_active_pending.end(), bucket.begin(), bucket.end());
+                bucket.clear();
+            }
+        }
+        _activated_pt_idx = max_pt_idx;
+    }
+
+    size_t write_idx = 0;
+    const size_t active_n = _active_pending.size();
+    for (size_t k = 0; k < active_n; ++k)
+    {
+        if ((k & 255u) == 0u && deadline_exceeded())
+        {
+            for (size_t r = k; r < active_n; ++r)
+            {
+                _active_pending[write_idx++] = _active_pending[r];
+            }
+            _active_pending.resize(write_idx);
             return false;
         }
-        auto &app = _applications[i];
-        if (app.state() == ApplicationState::PENDING &&
-            (max_pt_idx >= 0 ? app.max_point_idx() <= max_pt_idx : app.max_point() <= max_pt))
+        const uint32_t idx = _active_pending[k];
+        auto &app = _applications[idx];
+        if (app.state() != ApplicationState::PENDING)
         {
-            advance_theorem(i);
+            continue;
+        }
+        if (max_pt_idx >= 0 ? app.max_point_idx() <= max_pt_idx : app.max_point() <= max_pt)
+        {
+            advance_theorem(idx);
+        }
+        if (app.state() == ApplicationState::PENDING)
+        {
+            _active_pending[write_idx++] = idx;
         }
     }
+    _active_pending.resize(write_idx);
 
     if (deadline_exceeded())
     {
@@ -624,11 +656,13 @@ void DDARSolver::insert_application(uint32_t rule_id, std::span<Proof *const> hy
     const size_t proof_offset = _app_proofs.size();
     _app_proofs.insert(_app_proofs.end(), hyps.begin(), hyps.end());
     _app_proofs.insert(_app_proofs.end(), concs.begin(), concs.end());
+    const uint32_t app_idx = static_cast<uint32_t>(_applications.size());
     _applications.emplace_back(
         this, rule_id, proof_offset,
         static_cast<uint16_t>(hyps.size()),
         static_cast<uint16_t>(concs.size()),
         max_point_idx);
+    register_pending_application(app_idx, max_point_idx);
 }
 
 DDARSolver::~DDARSolver() = default;
