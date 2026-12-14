@@ -690,6 +690,7 @@ class RuleCounterexampleFilter:
             pt
             for fact in (*rule.premises, *rule.guards, *rule.conclusions)
             for pt in parse_predicate(fact)[1]
+            if is_point(pt)
         }
         normalized = _normalize_points(points, needed)
         if normalized is None:
@@ -872,6 +873,7 @@ def has_counterexample(
         pt
         for fact in (*proposal.premises, *proposal.guards, *proposal.conclusions)
         for pt in parse_predicate(fact)[1]
+        if is_point(pt)
     }
     normalized = _normalize_points(points, needed)
     if normalized is None:

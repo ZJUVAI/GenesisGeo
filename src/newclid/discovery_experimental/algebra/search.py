@@ -135,16 +135,6 @@ def _verify_membership(
     return native
 
 
-def check_membership(inputs, basis, goal, factors, used, powers, exponent, variables):
-    """Verify a new CAS basis against the original equations."""
-    return (
-        _verify_membership(
-            inputs, basis, goal, factors, used, powers, exponent, variables
-        )
-        is not None
-    )
-
-
 def _small_basis(inputs, variables):
     """Compute a strictly bounded native basis for small polynomial systems."""
     is_native = bool(inputs) and isinstance(inputs[0], fmpz_mpoly)

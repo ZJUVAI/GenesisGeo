@@ -14,12 +14,17 @@ from typing import Any
 from ..ray_backend import is_ray_enabled, ray_map_chunks
 from . import compress_rule_bank
 from .algebra import prune_redundant_conclusions
-from .body_merging import merge_cross_body, merge_shared_guards
+from .body_merging import (
+    merge_cross_body,
+    merge_equivalent_renamed_guards,
+    merge_shared_guards,
+    shorten_directional_guards,
+)
 from .coverage import (
     merge_algebraic_antecedents_parallel,
 )
 from .guards import trim_native_guards
-from .model import CompressionConfig, read_bank, write_bank
+from .model import CompressionConfig, Rule, read_bank, write_bank
 from .native_reduction import run_native_leave_one
 from .parallel import frozen_fork_pool
 from .premise_reduction import run_premise_reduction
@@ -365,16 +370,25 @@ def _stage_factor_with_aux_rules(ctx: StageContext) -> None:
     )
 
 
-def _stage_reproof_shared_guards(ctx: StageContext) -> None:
-    merge_shared_guards(
-        ctx.bank,
-        ctx.training_coordinates,
-        ctx.output / "reproof-shared-guards",
-        ctx.workers,
-        runtime_domains=True,
-        align_renamed=True,
-        transfer_guards=True,
+def _structural_compress_bank(
+    ctx: StageContext,
+    *,
+    algebraic_compression: bool = True,
+    simplify_shared_pairs: bool = True,
+    disabled_stages: tuple[str, ...] = ("trim_guards",),
+) -> None:
+    """Run fast structural/algebraic deduplication and update ctx.bank in place."""
+    compressed = compress_rule_bank(
+        list(ctx.bank.values()),
+        allow_aliased_points=False,
+        algebraic_compression=algebraic_compression,
+        simplify_shared_pairs=simplify_shared_pairs,
+        workers=ctx.workers,
+        disabled_stages=disabled_stages,
     )
+    ctx.bank.clear()
+    ctx.bank.update({rule.name: rule for rule in compressed})
+    ctx.prune_active_coordinates()
 
 
 def _stage_reproof_cross_body(ctx: StageContext) -> None:
@@ -391,12 +405,10 @@ def _stage_reproof_native_leave_one(ctx: StageContext) -> None:
     cfg = ctx.config
     # Fast lossless structural subsumption & conclusion merge right after guard minimization
     # removes newly equivalent/covered rules before expensive native DDAR leave-one-out.
-    compressed = compress_rule_bank(
-        list(ctx.bank.values()),
-        allow_aliased_points=False,
+    _structural_compress_bank(
+        ctx,
         algebraic_compression=False,
         simplify_shared_pairs=False,
-        workers=ctx.workers,
         disabled_stages=(
             "contract_points",
             "reduce_incidence_premises",
@@ -405,9 +417,6 @@ def _stage_reproof_native_leave_one(ctx: StageContext) -> None:
             "reduce_algebraic_premises",
         ),
     )
-    ctx.bank.clear()
-    ctx.bank.update({rule.name: rule for rule in compressed})
-    ctx.prune_active_coordinates()
 
     # Fast strictly-lossless Core(p<=5) pre-filter before expensive leave-one-out:
     # removes ~40-50% of p>=6 rules at ~2,000 r/s using the newly shortened p<=5 core.
@@ -455,7 +464,6 @@ def _stage_reproof_native_leave_one(ctx: StageContext) -> None:
         source_rule_limit=96000,
         target_max_premises=cfg.native_leave_one_target_max_premises,
         exclude_orientation_sources=cfg.native_leave_one_exclude_orientation_sources,
-        slice_uncertified=False,
         pass_configs=(
             {
                 "max_levels": 4,
@@ -463,7 +471,6 @@ def _stage_reproof_native_leave_one(ctx: StageContext) -> None:
                 "source_max_premises": None,
                 "source_rule_limit": 96000,
                 "exclude_orientation_sources": False,
-                "slice_uncertified": False,
                 "prioritize_non_eqar": False,
                 "diff_only_guards": False,
                 "algebraic_seconds": 0.025,
@@ -504,17 +511,7 @@ def _stage_reproof_post_native_local_body(ctx: StageContext) -> None:
         cfg = ctx.config
         ctx.prune_bank_conclusions()
         ctx.trim_bank_guards()
-        compressed = compress_rule_bank(
-            list(ctx.bank.values()),
-            allow_aliased_points=False,
-            algebraic_compression=True,
-            simplify_shared_pairs=True,
-            workers=ctx.workers,
-            disabled_stages=("trim_guards",),
-        )
-        ctx.bank.clear()
-        ctx.bank.update({rule.name: rule for rule in compressed})
-        ctx.prune_active_coordinates()
+        _structural_compress_bank(ctx)
         # Newly shortened rules can subsume surviving longer rules via native DDAR.
         # Pass 2 retries timeouts and budget-capped uncertified traces with a higher
         # algebraic verification budget (budget=36) on the smaller compiled bank.
@@ -529,7 +526,6 @@ def _stage_reproof_post_native_local_body(ctx: StageContext) -> None:
             source_rule_limit=96000,
             target_max_premises=None,
             exclude_orientation_sources=False,
-            slice_uncertified=False,
             prioritize_non_eqar=False,
             diff_only_guards=False,
             algebraic_seconds=0.025,
@@ -621,61 +617,6 @@ def compress_by_proof(
     ctx.write_metrics()
 
 
-def finish_proof_compression(
-    bank,
-    output,
-    workers,
-    *,
-    training_coordinates,
-    deep_proof_compression,
-    disabled_stages=None,
-    config: CompressionConfig | None = None,
-):
-    """Continue with the proof passes after equivalent-premise reduction."""
-    cfg = config or CompressionConfig()
-    disabled = resolve_disabled_stages(disabled_stages)
-    ctx = StageContext(
-        bank=bank,
-        output=output,
-        workers=workers,
-        training_coordinates=training_coordinates,
-        config=cfg,
-        disabled=disabled,
-    )
-    if deep_proof_compression:
-        _run_deep_stages(ctx)
-    else:
-        ctx.run_stage("equivalent-linear-bodies", _stage_equivalent_linear_bodies)
-    ctx.write_metrics()
-
-
-def finish_deep_compression(
-    bank,
-    output,
-    workers,
-    training_coordinates,
-    *,
-    disabled_stages=None,
-    builtin_cache=None,
-    config: CompressionConfig | None = None,
-):
-    """Run the 6 streamlined deep proof-compression stages."""
-    del builtin_cache
-    cfg = config or CompressionConfig()
-    disabled = resolve_disabled_stages(disabled_stages)
-    output.mkdir(exist_ok=True)
-    ctx = StageContext(
-        bank=bank,
-        output=output,
-        workers=workers,
-        training_coordinates=training_coordinates,
-        config=cfg,
-        disabled=disabled,
-    )
-    _run_deep_stages(ctx)
-    ctx.write_metrics()
-
-
 def _run_deep_stages(ctx: StageContext) -> None:
     """Execute the 6 ablation-verified core deep-compression stages."""
     ctx.run_stage("reprove-length", _stage_reprove_length)
@@ -694,6 +635,247 @@ def _run_deep_stages(ctx: StageContext) -> None:
         _stage_reproof_post_native_local_body,
     )
     ctx.prune_bank_conclusions()
+
+
+def compress_existing_bank_lossless(
+    bank_dir: Path,
+    output_dir: Path,
+    workers: int,
+    *,
+    enable_rconst_bridges: bool = True,
+) -> dict[str, Rule]:
+    """Run strictly lossless deep post-compression on an existing certified bank."""
+    from ..aux_rules.factoring import load_rule_coordinates
+
+    bank_dir = Path(bank_dir)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    stages_dir = output_dir / "proof-compression"
+    stages_dir.mkdir(parents=True, exist_ok=True)
+
+    bank = read_bank(bank_dir / "rules_discovered.txt")
+    all_coords = load_rule_coordinates(bank_dir)
+    training_coordinates = {k: all_coords[k] for k in bank if k in all_coords}
+    del all_coords
+
+    ctx = StageContext(
+        bank=bank,
+        output=stages_dir,
+        workers=workers,
+        training_coordinates=training_coordinates,
+        config=CompressionConfig(max_premises=None),
+        disabled=frozenset(),
+    )
+
+    def _run_bridges(
+        c: StageContext, *, subname: str = "reprove-builtin-bridges"
+    ) -> None:
+        run_premise_reduction(
+            c.bank,
+            None,
+            c.output / subname,
+            "reprove-builtin-bridges",
+            c.workers,
+            12,
+            None,
+            premise_attempts=8,
+            training_coordinates=c.training_coordinates,
+            attempt_seconds=0.35,
+            drop_redundant_orientation=not enable_rconst_bridges,
+        )
+        c.trim_bank_guards()
+        _structural_compress_bank(c)
+
+    def _run_ext_pts(c: StageContext) -> None:
+        run_premise_reduction(
+            c.bank,
+            None,
+            c.output / "reprove-external-points",
+            "reprove-external-points",
+            c.workers,
+            12,
+            None,
+            premise_attempts=8,
+            training_coordinates=c.training_coordinates,
+            attempt_seconds=0.20,
+        )
+        run_premise_reduction(
+            c.bank,
+            None,
+            c.output / "reprove-external-groups",
+            "reprove-external-groups",
+            c.workers,
+            12,
+            None,
+            premise_attempts=6,
+            training_coordinates=c.training_coordinates,
+            attempt_seconds=0.35,
+        )
+
+    def _run_len(c: StageContext) -> None:
+        run_premise_reduction(
+            c.bank,
+            None,
+            c.output / "reprove-length-unclamped",
+            "reprove-length",
+            c.workers,
+            16,
+            None,
+            premise_attempts=10,
+            training_coordinates=c.training_coordinates,
+            attempt_seconds=0.15,
+            adaptive_budget=False,
+            min_target_premises=3,
+        )
+        c.prune_bank_conclusions()
+        c.trim_bank_guards()
+
+    def _run_guards(c: StageContext) -> None:
+        shorten_directional_guards(
+            c.bank, c.output / "shorten-directional-guards", c.workers
+        )
+        run_premise_reduction(
+            c.bank,
+            None,
+            c.output / "reprove-minimal-guards",
+            "reprove-minimal-guards",
+            c.workers,
+            12,
+            None,
+            premise_attempts=8,
+            training_coordinates=c.training_coordinates,
+            attempt_seconds=0.15,
+            adaptive_budget=False,
+            weaken_ncoll=True,
+            drop_redundant_orientation=True,
+        )
+        c.trim_bank_guards()
+
+    def _run_merges(c: StageContext) -> None:
+        _structural_compress_bank(c)
+        merge_equivalent_renamed_guards(
+            c.bank, c.output / "merge-equivalent-guards", c.workers
+        )
+        merge_shared_guards(
+            c.bank,
+            c.training_coordinates,
+            c.output / "merge-shared-guards",
+            c.workers,
+            runtime_domains=True,
+            align_renamed=True,
+            transfer_guards=True,
+        )
+        merge_cross_body(
+            c.bank,
+            c.training_coordinates,
+            c.output / "merge-cross-body",
+            c.workers,
+            local_index=True,
+        )
+        c.prune_active_coordinates()
+
+    def _run_native_pre(c: StageContext) -> None:
+        run_native_leave_one(
+            c.bank,
+            c.training_coordinates,
+            c.output / "native-leave-one-pre",
+            c.workers,
+            max_levels=4,
+            attempt_seconds=0.20,
+            source_max_premises=None,
+            source_rule_limit=None,
+            target_max_premises=None,
+            exclude_orientation_sources=False,
+            prioritize_non_eqar=False,
+            diff_only_guards=True,
+            algebraic_seconds=0.08,
+            algebraic_budget=16,
+            unlock_aa_builtins=True,
+            prune_partial_heads=True,
+            pass_configs=(
+                {
+                    "allowed_guard_kinds": frozenset({"diff"}),
+                    "max_levels": 4,
+                    "attempt_seconds": 0.20,
+                    "algebraic_seconds": 0.08,
+                    "algebraic_budget": 16,
+                },
+            ),
+        )
+        c.prune_active_coordinates()
+
+    def _run_native(c: StageContext, *, subname: str = "native-leave-one") -> None:
+        native_dir = c.output / subname
+        run_native_leave_one(
+            c.bank,
+            c.training_coordinates,
+            native_dir,
+            c.workers,
+            max_levels=6,
+            attempt_seconds=0.65,
+            source_max_premises=None,
+            source_rule_limit=None,
+            target_max_premises=None,
+            exclude_orientation_sources=False,
+            prioritize_non_eqar=False,
+            diff_only_guards=False,
+            algebraic_seconds=0.15,
+            algebraic_budget=40,
+            unlock_aa_builtins=True,
+            prune_partial_heads=True,
+            pass_configs=(
+                {
+                    "allowed_guard_kinds": frozenset(
+                        {"diff", "npara", "nperp", "angle_defined"}
+                    ),
+                    "max_levels": 6,
+                    "attempt_seconds": 0.45,
+                    "algebraic_seconds": 0.12,
+                    "algebraic_budget": 32,
+                },
+                {
+                    "allowed_guard_kinds": None,
+                    "exclude_orientation_sources": False,
+                    "max_levels": 6,
+                    "attempt_seconds": 0.65,
+                    "algebraic_seconds": 0.15,
+                    "algebraic_budget": 40,
+                },
+            ),
+        )
+        c.prune_active_coordinates()
+
+    ctx.run_stage("reprove-builtin-bridges", _run_bridges)
+    ctx.run_stage("native-leave-one-pre", _run_native_pre)
+    ctx.run_stage("reprove-external-points", _run_ext_pts)
+    ctx.run_stage("reprove-length-unclamped", _run_len)
+    ctx.run_stage("minimize-guards", _run_guards)
+    ctx.run_stage(
+        "reprove-builtin-bridges-post-guard",
+        lambda c: _run_bridges(c, subname="reprove-builtin-bridges-post-guard"),
+    )
+    ctx.run_stage("merge-equivalent-and-shared", _run_merges)
+    ctx.run_stage("native-leave-one-stratified", _run_native)
+    ctx.run_stage(
+        "reproof-post-native-local-body",
+        _stage_reproof_post_native_local_body,
+    )
+    ctx.prune_bank_conclusions()
+    ctx.write_metrics()
+
+    write_bank(
+        output_dir,
+        ctx.bank,
+        {
+            "input_bank": str(bank_dir),
+            "output_rules": len(ctx.bank),
+            "premises": sum(len(r.premises) for r in ctx.bank.values()),
+            "guards": sum(len(r.guards) for r in ctx.bank.values()),
+            "conclusions": sum(len(r.conclusions) for r in ctx.bank.values()),
+            "enable_rconst_bridges": enable_rconst_bridges,
+        },
+    )
+    return ctx.bank
 
 
 # ---------------------------------------------------------------------------

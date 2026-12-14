@@ -62,47 +62,17 @@ def linear_anchor(facts):
     return None
 
 
+_AFFINE_PREDICATES = frozenset({"coll", "ncoll", "para", "midp", "diff", "eqpoint"})
+
+
 def build_model(rule):
     """Compile the explicit premises and domain guards into exact equations."""
-    name, premise_text, goal_text, *extra = rule.split("|")
-    premises = [part.strip() for part in premise_text.split(",") if part.strip()]
-    guards = (
-        [part.strip() for part in extra[0].split(",") if part.strip()] if extra else []
-    )
-    goals = [part.strip() for part in goal_text.split(",") if part.strip()]
-    facts = premises + guards
-    names = sorted(
-        {
-            point
-            for statement in facts + goals
-            for point in parse_statement(statement)[1]
-        }
-    )
-    if not facts or not goals or not names:
-        raise ValueError("nonempty premises, goals and point names are required")
+    name, goals, facts, names = _parse_rule_spec(rule)
     coordinates = {point: sp.symbols(f"{point}_x {point}_y") for point in names}
     # Translation is always safe. Scale/affine gauges require explicit witnesses.
-    anchor = next(
-        (
-            statement.split()[1:4]
-            for statement in facts
-            if statement.split()[0] == "ncoll"
-        ),
-        None,
-    )
-    if anchor is None:
-        anchor = next(
-            (
-                statement.split()[1:3]
-                for statement in facts
-                if statement.split()[0] == "diff"
-            ),
-            None,
-        )
-    anchor = linear_anchor(facts) or anchor
+    anchor = _resolve_anchor(facts)
     affine = all(
-        statement.split()[0] in {"coll", "ncoll", "para", "midp", "diff", "eqpoint"}
-        for statement in facts + goals
+        statement.split()[0] in _AFFINE_PREDICATES for statement in facts + goals
     )
     if anchor:
         if len(set(anchor)) != len(anchor):
@@ -117,19 +87,9 @@ def build_model(rule):
             coordinates[anchor[2]] = (sp.Integer(0), sp.Integer(1))
     else:
         coordinates[names[0]] = (sp.Integer(0), sp.Integer(0))
-    explicit_triangles = {
-        frozenset(s.split()[1:]) for s in facts if s.split()[0] == "ncoll"
-    }
-    for statement in facts:
-        kind, *args = statement.split()
-        if kind == "sameclock" and any(
-            frozenset(t) not in explicit_triangles for t in (args[:3], args[3:])
-        ):
-            return {
-                "rule": name,
-                "certified": False,
-                "reason": "orientation_requires_explicit_triangle_domains",
-            }
+    missing_orientation = _missing_sameclock_domains(name, facts)
+    if missing_orientation is not None:
+        return missing_orientation
     equations, nonzero = [], []
     for statement in facts:
         _, points, _ = parse_statement(statement)

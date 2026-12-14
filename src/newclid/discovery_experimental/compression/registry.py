@@ -85,12 +85,6 @@ PROOF_STAGE_SPECS: tuple[StageSpec, ...] = (
         "Merge rules whose guarded antecedents match under linear algebra.",
     ),
     StageSpec(
-        "promote-eqpoint",
-        "proof:premise_reproving",
-        "proof",
-        "Promote provable coincident points into canonical eqpoint conclusions.",
-    ),
-    StageSpec(
         "reprove-length",
         "proof:premise_reproving",
         "proof",
@@ -101,12 +95,6 @@ PROOF_STAGE_SPECS: tuple[StageSpec, ...] = (
         "proof:premise_reproving",
         "proof",
         "Drop irreducible rules exceeding the maximum premise complexity bound.",
-    ),
-    StageSpec(
-        "reproof-shared-guards",
-        "proof:guard_and_cross_body",
-        "proof",
-        "Merge identical-premise rules under a weaker shared guard intersection.",
     ),
     StageSpec(
         "reproof-cross-body",

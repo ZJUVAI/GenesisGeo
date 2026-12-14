@@ -8,7 +8,7 @@ from typing import NamedTuple
 from ..algebra.search import prove
 from ..rules import canonical, is_point, parse_predicate
 from .algebra import check_linear_conclusion, equal_orientation_support
-from .antecedent_coverage import entails_guards
+from .domain_entailment import entails_guards
 from .guards import (
     angle_defined_by_slope_classes,
     angle_domain,
@@ -169,61 +169,6 @@ def _algebraic_guard_entailed(
 class DerivationCertificate(NamedTuple):
     sources: tuple[str, ...]
     steps: tuple[tuple[list[str], list[list[str]], str], ...]
-
-
-class RuleEdit(NamedTuple):
-    original: Rule
-    replacement: Rule | None
-    certificate: DerivationCertificate
-
-
-def apply_derivation_edits(
-    rules: list[Rule], edits: Iterable[RuleEdit]
-) -> tuple[list[Rule], list[RuleEdit]]:
-    """Commit edits in order, rechecking each certificate on the surviving bank."""
-    live = {rule.name: rule for rule in rules}
-    if len(live) != len(rules):
-        raise ValueError("derivation edits require unique rule names")
-    accepted = []
-    for edit in edits:
-        verified = apply_derivation_edit(live, edit)
-        if verified is not None:
-            accepted.append(verified)
-    return list(live.values()), accepted
-
-
-def apply_derivation_edit(
-    live: dict[str, Rule],
-    edit: RuleEdit,
-    *,
-    allow_linear_ar: bool = False,
-    match_budget: int | None = 2048,
-) -> RuleEdit | None:
-    original, replacement, certificate = edit
-    if live.get(original.name) != original:
-        return None
-    obligation = (
-        original
-        if replacement is None
-        else shortening_obligation(original, replacement)
-    )
-    if obligation is None or not live.keys() >= set(certificate.sources):
-        return None
-    sources = {name: live[name] for name in certificate.sources}
-    verified = check_derivation(
-        obligation,
-        sources,
-        certificate.steps,
-        allow_linear_ar=allow_linear_ar,
-        match_budget=match_budget,
-    )
-    if verified is None:
-        return None
-    if replacement is None:
-        del live[original.name]
-    else:
-        live[original.name] = replacement
-    return edit._replace(certificate=verified)
 
 
 def shortening_obligation(original: Rule, shortened: Rule) -> Rule | None:
@@ -1291,130 +1236,6 @@ def normalize_builtin_trace(steps):
     ]
 
 
-def _run_ddar(ddar, *args, timeout_seconds: float = 1.0):
-    try:
-        return ddar.run_ddar(*args, timeout_seconds=timeout_seconds)
-    except TypeError as exc:
-        if "timeout_seconds" not in str(exc):
-            raise
-        return ddar.run_ddar(*args)
-
-
-def builtin_shortening(target: Rule, points, *, seconds: float = 1.3):
-    """Use the built-in proof trace to propose a shorter antecedent."""
-    from ...api import DDAR
-    from .certificate import certify_algebraic_shortening, slice_proof_premises
-
-    config, _ = builtin_theory()
-
-    def tokens(facts):
-        return [(kind, list(args)) for kind, args in map(parse_predicate, facts)]
-
-    solved, trace = _run_ddar(
-        DDAR,
-        target.name,
-        points,
-        tokens(target.premises),
-        tokens(target.conclusions),
-        5,
-        dict(
-            config,
-            targeted_ar=False,
-            simplify_ar=False,
-            export_goal_proofs_only=True,
-        ),
-        timeout_seconds=0.03,
-    )
-    if solved:
-        proposal = slice_proof_premises(target, trace)
-        if proposal is not None:
-            return certify_algebraic_shortening(
-                target, proposal, points, seconds=seconds
-            )
-    return None
-
-
-def analyze_builtin_rule(
-    target: Rule, points, *, levels: int = 5, timeout_seconds: float = 0.03
-):
-    """Classify a rule against built-in DDAR and extract a slice proposal when uncertified."""
-    from ...api import DDAR
-    from .certificate import slice_proof_premises
-
-    config, sources = builtin_theory()
-    search_config = dict(
-        config,
-        targeted_ar=False,
-        simplify_ar=False,
-        export_goal_proofs_only=True,
-    )
-    search_config.update(dict.fromkeys(_UNCERTIFIABLE_BUILTIN_RULES, False))
-
-    def tokens(facts):
-        return [(kind, list(args)) for kind, args in map(parse_predicate, facts)]
-
-    premises, goals = tokens(target.premises), tokens(target.conclusions)
-
-    def search(options, depth):
-        solved, trace = _run_ddar(
-            DDAR,
-            target.name,
-            points,
-            premises,
-            goals,
-            depth,
-            options,
-            timeout_seconds=timeout_seconds,
-        )
-        if not solved:
-            return None, None, False
-        proof = certify_native_derivation(target, {}, sources, trace)
-        used_orientation = any(
-            fact and fact[0] == "sameclock" and reason == "Numerical Check"
-            for fact, _, reason in trace
-        )
-        return proof, trace, used_orientation
-
-    proof, trace, used_orientation = search(search_config, levels)
-    if proof is not None:
-        return "proved", proof
-    if used_orientation:
-        restricted = dict(search_config)
-        restricted.update(
-            dict.fromkeys(
-                (
-                    "r34",
-                    "r35",
-                    "r60",
-                    "r61",
-                    "r62",
-                    "r63",
-                    "r110",
-                    "r111",
-                ),
-                False,
-            )
-        )
-        alt_proof, alt_trace, _ = search(restricted, levels)
-        if alt_proof is not None:
-            return "proved", alt_proof
-        if trace is None and alt_trace is not None:
-            trace = alt_trace
-    if trace is None:
-        return "unsolved", None
-    return "solved_proposal", slice_proof_premises(target, trace)
-
-
-def find_builtin_derivation(
-    target: Rule, points, *, levels: int = 5, timeout_seconds: float = 0.03
-):
-    """Find a proof in the built-in theory and reject unchecked numerical steps."""
-    status, payload = analyze_builtin_rule(
-        target, points, levels=levels, timeout_seconds=timeout_seconds
-    )
-    return payload if status == "proved" else None
-
-
 def _missing_trace_guards(
     target: Rule, sources: dict[str, Rule], single_trace, *, linear_cache=None
 ):
@@ -1699,40 +1520,6 @@ def certify_native_derivation(
     return None
 
 
-def slice_proof_premises(rule: Rule, steps) -> Rule | None:
-    """Propose a shorter antecedent from a proof trace without trusting it."""
-    premises = {canonical(fact) for fact in rule.premises}
-    dependencies = {
-        canonical(" ".join(fact)): parents for fact, parents, _ in steps if fact
-    }
-    pending = [canonical(fact) for fact in rule.conclusions]
-    used = set()
-    seen = set()
-    while pending:
-        fact = pending.pop()
-        if fact in seen:
-            continue
-        seen.add(fact)
-        if fact in premises:
-            used.add(fact)
-        else:
-            pending.extend(
-                canonical(" ".join(parent))
-                for parent in dependencies.get(fact, ())
-                if parent
-            )
-    shortened = rule._replace(
-        premises=tuple(fact for fact in rule.premises if canonical(fact) in used),
-    )
-    old_points = {arg for fact in rule.premises for arg in parse_predicate(fact)[1]}
-    new_points = {
-        arg for fact in shortened.premises for arg in parse_predicate(fact)[1]
-    }
-    if old_points != new_points or not is_valid_shortening(rule, shortened):
-        return None
-    return shortened
-
-
 def certify_algebraic_shortening_status(
     original, shortened, points, *, seconds=1.0, skip_runtime_check=False
 ):
@@ -1816,32 +1603,3 @@ def certify_algebraic_rule_status(
 def certify_algebraic_rule(rule, points, *, seconds=1.0):
     """Certify each guarded equation and check that DDAR can emit it."""
     return certify_algebraic_rule_status(rule, points, seconds=seconds) == "certified"
-
-
-def certify_equivalent_slice(original, proposal, points, *, seconds=0.7):
-    """Keep only deletions proved from the proposed retained antecedent."""
-    if (
-        not is_valid_shortening(original, proposal)
-        or original.guards != proposal.guards
-    ):
-        return None
-    dropped = set(original.premises) - set(proposal.premises)
-    removable = set()
-    for premise in dict.fromkeys(original.premises):
-        if premise not in dropped:
-            continue
-        goal = proposal._replace(conclusions=(premise,))
-        if check_linear_conclusion(goal) or certify_algebraic_shortening(
-            original._replace(conclusions=(premise,)),
-            goal,
-            points,
-            seconds=seconds,
-        ):
-            removable.add(premise)
-    if not removable:
-        return None
-    return original._replace(
-        premises=tuple(
-            premise for premise in original.premises if premise not in removable
-        ),
-    )

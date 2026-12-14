@@ -3,14 +3,9 @@
 import re
 from bisect import bisect_left
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
-from functools import lru_cache, partial
-from hashlib import blake2b
+from functools import lru_cache
 from itertools import combinations, permutations, product
-from math import comb
-from random import Random
 
-from ...process_workers import bounded_ordered_map
 from ..rules import canonical, is_point, orbit, parse_predicate
 from .algebra import (
     DIRECTION,
@@ -723,143 +718,6 @@ class PremisePrefixIndex:
             for fact in body[: max(0, prefix)]:
                 candidates.update(self.postings.get((support_size, fact), ()))
         return candidates
-
-
-_MASK = (1 << 128) - 1
-
-
-def _packed(value):
-    return (value & _MASK).to_bytes(16, "big")
-
-
-@lru_cache(maxsize=32768)
-def _signature(value):
-    return int.from_bytes(blake2b(repr(value).encode(), digest_size=16).digest(), "big")
-
-
-@lru_cache(maxsize=32768)
-def _point_signature(value):
-    return int.from_bytes(blake2b(_packed(value), digest_size=16).digest(), "big")
-
-
-def _project_rule(rule, max_missing, minimum_shared):
-    facts = {canonical(fact): fact for fact in rule.premises}
-    if len(facts) <= minimum_shared:
-        return
-    required = {p for head in rule.conclusions for p in parse_predicate(head)[1]}
-    degrees, point_values = Counter(), Counter()
-    instances = []
-    for key, fact in facts.items():
-        kind = predicate_shape(fact, 1)
-        contribution = {
-            point: _signature((kind, multiplicity))
-            for point, multiplicity in Counter(parse_predicate(fact)[1]).items()
-        }
-        point_values.update(contribution)
-        degrees.update(contribution.keys())
-        instances.append((_signature(kind), _signature(key), contribution))
-
-    literal_total = sum(row[0] for row in instances)
-    raw_total = sum(row[1] for row in instances)
-    point_hashes = {
-        point: _point_signature(value) for point, value in point_values.items()
-    }
-    point_total = sum(point_hashes.values())
-    for count in range(1, min(max_missing, len(instances) - minimum_shared) + 1):
-        for omitted in combinations(range(len(instances)), count):
-            removed_values, removed_degrees = Counter(), Counter()
-            literals, raw = literal_total, raw_total
-            for index in omitted:
-                literal, raw_key, contribution = instances[index]
-                literals -= literal
-                raw -= raw_key
-                removed_values.update(contribution)
-                removed_degrees.update(contribution.keys())
-            if any(removed_degrees[point] == degrees[point] for point in required):
-                continue
-            points = point_total
-            for point, value in removed_values.items():
-                points -= point_hashes[point]
-                if removed_degrees[point] < degrees[point]:
-                    points += _point_signature(point_values[point] - value)
-            key = blake2b(_packed(literals) + _packed(points), digest_size=16).digest()
-            yield key, _packed(raw), rule.name, omitted
-
-
-def _project_batch(batch, *, max_missing, minimum_shared):
-    return [
-        projection
-        for rule in batch
-        for projection in _project_rule(rule, max_missing, minimum_shared)
-    ]
-
-
-def _projection_batches(rules, max_missing, minimum_shared):
-    batch = []
-    projected = 0
-    for rule in rules:
-        size = len(rule.premises)
-        weight = sum(
-            comb(size, count)
-            for count in range(1, min(max_missing, size - minimum_shared) + 1)
-        )
-        if batch and (len(batch) == 256 or projected + weight > 20_000):
-            yield batch
-            batch = []
-            projected = 0
-        batch.append(rule)
-        projected += weight
-    if batch:
-        yield batch
-
-
-def iter_renamed_body_projections(rules, *, max_missing, minimum_shared=5, workers=1):
-    """Stream fingerprints in input order with a bounded number of queued batches.
-
-    Fingerprints shortlist candidates. Confirm the actual point map separately.
-    """
-    if workers <= 1:
-        for rule in rules:
-            yield from _project_rule(rule, max_missing, minimum_shared)
-        return
-
-    batches = _projection_batches(rules, max_missing, minimum_shared)
-    project = partial(
-        _project_batch, max_missing=max_missing, minimum_shared=minimum_shared
-    )
-    from ..ray_backend import is_ray_enabled, ray_map_chunks
-
-    if is_ray_enabled():
-        for result in ray_map_chunks(project, batches, workers=workers, ordered=True):
-            yield from result
-        return
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        for result in bounded_ordered_map(pool, project, batches, max_pending=workers):
-            yield from result
-
-
-def schedule_distinct_rule_pairs(projections, *, limit, seed):
-    """Schedule one projection per rule pair from rows or a repeatable reader."""
-    random = Random(seed)
-    if callable(projections):
-        # For a file-backed stream, store all pair names but keep the
-        # point mappings only for the pairs selected by the scheduler.
-        pairs = sorted({(left, right) for left, right, *_ in projections()})
-    else:
-        projections = tuple(projections)
-        pairs = sorted({(left, right) for left, right, *_ in projections})
-    random.shuffle(pairs)
-    pairs = pairs[:limit]
-    by_pair = {pair: {} for pair in pairs}
-    rows = projections() if callable(projections) else projections
-    for left, right, left_omitted, right_omitted, mapping in rows:
-        alternatives = by_pair.get((left, right))
-        if alternatives is not None:
-            alternatives.setdefault((left_omitted, right_omitted), mapping)
-    for left, right in pairs:
-        alternatives = by_pair[left, right]
-        omitted = random.choice(sorted(alternatives))
-        yield left, right, *omitted, alternatives[omitted]
 
 
 @lru_cache(maxsize=32768)

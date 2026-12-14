@@ -13,6 +13,11 @@ def main():
 
         run_scaling(sys.argv[2:])
         return
+    if sys.argv[1:2] == ["workflow"]:
+        from .workflow import main as run_workflow
+
+        run_workflow(sys.argv[2:])
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output", type=Path)
@@ -36,11 +41,6 @@ def main():
     )
     parser.add_argument("--rule-timeout", type=float, default=6)
     parser.add_argument("--singular-timeout", type=float, default=1)
-    parser.add_argument(
-        "--bounded-coordinates",
-        action="store_true",
-        help="Drop implied diff guards for evaluation coordinates bounded by 1e100 in magnitude.",
-    )
     input_mode = parser.add_mutually_exclusive_group()
     input_mode.add_argument(
         "--candidate-input",
@@ -74,23 +74,6 @@ def main():
         help="Premise-count cap for prune-complex-rules applied AFTER reprove-length (default: 15, i.e. <=15 premises; pass 0 to disable).",
     )
     parser.add_argument(
-        "--factor-aux-rules",
-        type=Path,
-        default=None,
-        help="Optional calibrated Tier-2 aux rules JSON for early reverse-factoring after prune-complex-rules.",
-    )
-    parser.add_argument(
-        "--mine-aux-rules",
-        action="store_true",
-        help="Automatically mine Tier-2 aux rules right after prune-complex-rules and use them for early reverse-factoring.",
-    )
-    parser.add_argument(
-        "--mine-aux-raw-proofs",
-        type=Path,
-        default=None,
-        help="Raw proofs JSONL for --mine-aux-rules (optional; defaults to --input or staged candidates-manifest.json).",
-    )
-    parser.add_argument(
         "--resume-certification",
         action="store_true",
         help="Continue incomplete candidate certification in the same output directory.",
@@ -100,20 +83,13 @@ def main():
         action="store_true",
         help="Save extracted candidates and journal certification for a resumable proof run.",
     )
-    parser.add_argument("--local-compositions", action="store_true")
     parser.add_argument("--shorten-frontiers", action="store_true")
-    parser.add_argument("--shrink-dag-frontiers", action="store_true")
     parser.add_argument("--structural-names", action="store_true")
     parser.add_argument(
         "--deep-proof-compression",
         action=argparse.BooleanOptionalAction,
         default=True,
         help="Run all certified deep compression passes (default).",
-    )
-    parser.add_argument(
-        "--entailed-coverage",
-        action="store_true",
-        help="Apply a second coverage pass using certified consequences of premises.",
     )
     parser.add_argument(
         "--disable-stage",
@@ -163,12 +139,8 @@ def main():
         args.max_premises = None
     elif args.max_premises is not None and args.max_premises < 0:
         parser.error("--max-premises must be non-negative (0 to disable)")
-    if args.candidate_input and args.local_compositions:
-        parser.error("--local-compositions requires source proofs")
     if args.candidate_input and args.shorten_frontiers:
         parser.error("--shorten-frontiers requires source proofs")
-    if args.candidate_input and args.shrink_dag_frontiers:
-        parser.error("--shrink-dag-frontiers requires source proofs")
     if args.candidate_input and args.structural_names:
         parser.error("--structural-names requires source proofs")
     if args.candidate_input and args.min_proof_support > 1:
@@ -194,7 +166,6 @@ def _dispatch_cli(args, disabled_stages, workers):
         if (
             args.limit is not None
             or args.min_proof_support != 1
-            or args.local_compositions
             or args.shorten_frontiers
             or args.structural_names
         ):
@@ -211,18 +182,9 @@ def _dispatch_cli(args, disabled_stages, workers):
             args.input,
             args.output,
             workers=workers,
-            bounded_coordinates=args.bounded_coordinates,
-            entailed_coverage=args.entailed_coverage,
             deep_proof_compression=args.deep_proof_compression,
             disabled_stages=disabled_stages,
             max_premises=args.max_premises,
-            factor_aux_rules_path=str(args.factor_aux_rules.resolve())
-            if args.factor_aux_rules is not None
-            else None,
-            mine_aux_rules=args.mine_aux_rules,
-            mine_aux_raw_proofs=str(args.mine_aux_raw_proofs.resolve())
-            if args.mine_aux_raw_proofs is not None
-            else None,
         )
         print(json.dumps(report), flush=True)
         return
@@ -244,23 +206,12 @@ def _dispatch_cli(args, disabled_stages, workers):
         max_new_premises=args.max_new_premises,
         resume_certification=args.resume_certification,
         stage_candidates=args.stage_candidates,
-        bounded_coordinates=args.bounded_coordinates,
         min_proof_support=args.min_proof_support,
-        include_local_compositions=args.local_compositions,
-        entailed_coverage=args.entailed_coverage,
         shorten_frontiers=args.shorten_frontiers,
-        shrink_dag_frontiers=args.shrink_dag_frontiers,
         structural_names=args.structural_names,
         deep_proof_compression=args.deep_proof_compression,
         disabled_stages=disabled_stages,
         max_premises=args.max_premises,
-        factor_aux_rules_path=str(args.factor_aux_rules.resolve())
-        if args.factor_aux_rules is not None
-        else None,
-        mine_aux_rules=args.mine_aux_rules,
-        mine_aux_raw_proofs=str(args.mine_aux_raw_proofs.resolve())
-        if args.mine_aux_raw_proofs is not None
-        else None,
     )
     print(json.dumps(report), flush=True)
 

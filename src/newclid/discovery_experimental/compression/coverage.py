@@ -103,84 +103,6 @@ def remove_covered_rules(rules: list[Rule], *, workers: int = 1) -> list[Rule]:
     return [rule for rule in rules if rule.name not in covered]
 
 
-def remove_individually_covered_conclusions(
-    rules,
-    *,
-    candidate_limit=128,
-    witnesses=None,
-    allow_partial=False,
-):
-    """Remove heads proved by unchanged single-conclusion rules."""
-    if candidate_limit < 1:
-        raise ValueError("candidate_limit must be positive")
-    signatures = defaultdict(lambda: defaultdict(list))
-    slots = {}
-
-    def mask(literals):
-        value = 0
-        for key, count in Counter(
-            (field, shape) for field, shape, _ in literals
-        ).items():
-            for occurrence in range(count):
-                value |= 1 << slots.setdefault((key, occurrence), len(slots))
-        return value
-
-    for source in sorted(rules, key=lambda rule: len(rule.premises) + len(rule.guards)):
-        if len(source.conclusions) == 1 and point_literals_only(source):
-            literals = extract_literals(source)
-            signatures[literals[0][1]][mask(literals)].append((source.name, literals))
-
-    removed = set()
-    shortened = {}
-    for target in rules:
-        if len(target.conclusions) < 2 or not point_literals_only(target):
-            continue
-        targets = supported_literals(
-            target,
-            extract_literals(target._replace(conclusions=())),
-            True,
-            True,
-        )
-        checked = {}
-        for conclusion in target.conclusions:
-            head = predicate_shape(conclusion, 0)
-            literals = [(0, head, conclusion), *targets]
-            bits = mask(literals)
-            options = build_match_options(literals)
-            found = None
-            attempts = 0
-            for signature, candidates in signatures.get(head, {}).items():
-                if signature & bits != signature:
-                    continue
-                for name, source in candidates:
-                    mapping = {}
-                    attempts += 1
-                    if find_match(source, options, witness=mapping):
-                        found = (name, mapping)
-                        break
-                    if attempts >= candidate_limit:
-                        break
-                if found is not None or attempts >= candidate_limit:
-                    break
-            if found is not None:
-                checked[conclusion] = found
-            elif not allow_partial:
-                checked.clear()
-                break
-        if not checked:
-            continue
-        remaining = tuple(head for head in target.conclusions if head not in checked)
-        if remaining:
-            shortened[target.name] = target._replace(conclusions=remaining)
-        else:
-            removed.add(target.name)
-        if witnesses is not None:
-            witnesses[target.name] = checked
-    return [
-        shortened.get(rule.name, rule) for rule in rules if rule.name not in removed
-    ]
-
-
 _PERMS_CACHE: dict[tuple, list[list[int]]] = {}
 
 
@@ -230,28 +152,6 @@ def _pack_renamed_covered_native(ordered_group):
             spec_lits.append((sid, [point_to_id[point] for point in args]))
         rule_specs.append((n_pts, spec_lits))
     return len(shape_to_id), perms_by_shape, rule_specs
-
-
-def _remove_renamed_covered_native(ordered_group, candidate_limit):
-    """Run C++ renamed-coverage matching for one single-conclusion shape group."""
-    try:
-        from ...DDAR.build import DDAR
-    except Exception:
-        return None
-    if not hasattr(DDAR, "find_renamed_covered_indices"):
-        return None
-    packed = _pack_renamed_covered_native(ordered_group)
-    if packed is None:
-        return None
-    n_shapes, perms_by_shape, rule_specs = packed
-    covered_indices = DDAR.find_renamed_covered_indices(
-        n_shapes,
-        perms_by_shape,
-        rule_specs,
-        0 if candidate_limit is None else candidate_limit,
-        2048,
-    )
-    return {ordered_group[idx].name for idx in covered_indices}
 
 
 def remove_renamed_covered_rules(
@@ -693,39 +593,6 @@ def _run_merge_chunks_parallel(
             _MERGE_FN = None
             _MERGE_WITNESSES = False
     return [all_merged[rule.name] for rule in rules if rule.name in all_merged]
-
-
-def merge_renamed_antecedents_parallel(
-    rules, workers, *, witnesses=None, changed_names=None
-):
-    """Run merge_renamed_antecedents across independent profiles in fork workers."""
-    if workers <= 1 or len(rules) < 8192 or len({r.name for r in rules}) != len(rules):
-        return merge_renamed_antecedents(
-            rules, witnesses=witnesses, changed_names=changed_names
-        )
-    affected = (
-        {
-            antecedent_predicate_profile(rule)
-            for rule in rules
-            if rule.name in changed_names
-        }
-        if changed_names is not None
-        else None
-    )
-    groups = defaultdict(list)
-    passthrough = {}
-    for rule in rules:
-        if not point_literals_only(rule):
-            passthrough[rule.name] = rule
-            continue
-        profile = antecedent_predicate_profile(rule)
-        if affected is not None and profile not in affected:
-            passthrough[rule.name] = rule
-            continue
-        groups[profile].append(rule)
-    return _run_merge_chunks_parallel(
-        rules, groups, passthrough, workers, merge_renamed_antecedents, witnesses
-    )
 
 
 def merge_algebraic_antecedents_parallel(rules, workers, *, witnesses=None):

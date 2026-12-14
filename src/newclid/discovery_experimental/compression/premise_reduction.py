@@ -1,8 +1,6 @@
 """Recheck premise deletions and proofs using only the built-in DDAR rules."""
 
 import json
-import math
-import os
 from collections import Counter, defaultdict
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import closing
@@ -11,41 +9,34 @@ from itertools import combinations, islice
 from time import monotonic
 
 from ...process_workers import Workers, configure_runtime
-from ..algebra.predicate_encodings import EXPLICIT_NONZERO, domain_guards
-from ..algebra.search import prove
-from ..algebra.strict_certificate import linear_anchor
-from ..rules import canonical, parse_predicate
+from ..rules import canonical, is_point, parse_predicate
 from ..runtime import check_runtime, check_statements
 from .algebra import LINEAR_CONCLUSIONS, check_linear_conclusion
-from .body_merging import head_domains_hold
+from .guard_minimization import (
+    MINIMIZABLE_GUARDS as MINIMIZABLE_GUARDS,
+    guard_cost as guard_cost,
+    reprove_minimal_guards as reprove_minimal_guards,
+    select_guard_anchor as select_guard_anchor,
+)
 from .certificate import (
-    analyze_builtin_rule,
-    builtin_shortening,
     certify_algebraic_rule_status,
     certify_algebraic_shortening,
     certify_algebraic_shortening_status,
-    certify_equivalent_slice,
-    find_builtin_derivation,
     is_valid_shortening,
     shortening_obligation,
-    slice_proof_premises,
 )
-from .guards import trim_guards, trim_native_distance_guards
-from .matching import entailed_guards, guard_key
+from .guards import trim_guards
 from .model import COMPRESSION_PRELOAD, is_point_rule, write_bank
 from .numerical_filter import (
     RuleCounterexampleFilter,
     essential_premises,
     has_counterexample,
 )
-from .parallel import dispatch_chunks, dispatch_items, frozen_fork_pool
+from .parallel import dispatch_chunks, search_before_deadline
 from ..ray_backend import is_ray_enabled, ray_map_chunks
-from .short_reduction import search_before_deadline
 
 _DEFAULT_CERTIFY_SHORTENING = certify_algebraic_shortening
 _DEFAULT_CERTIFY_SHORTENING_STATUS = certify_algebraic_shortening_status
-_DEFAULT_FIND_BUILTIN = find_builtin_derivation
-_DEFAULT_BUILTIN_SHORTENING = builtin_shortening
 _DEFAULT_ESSENTIAL_PREMISES = essential_premises
 _DEFAULT_HAS_COUNTEREXAMPLE = has_counterexample
 
@@ -71,26 +62,39 @@ def _reprove_length_budget(
 
 def _project_premises(base, dropped):
     retained = tuple(fact for fact in base.premises if fact not in dropped)
-    bound = {point for fact in retained for point in parse_predicate(fact)[1]}
+    bound = {
+        point
+        for fact in retained
+        for point in parse_predicate(fact)[1]
+        if is_point(point)
+    }
     return base._replace(
         premises=retained,
         guards=tuple(
             guard
             for guard in base.guards
-            if bound.issuperset(parse_predicate(guard)[1])
+            if bound.issuperset(pt for pt in parse_predicate(guard)[1] if is_point(pt))
         ),
     )
 
 
 def _rank_drop_premises(rule, essential):
-    conc_points = {pt for fact in rule.conclusions for pt in parse_predicate(fact)[1]}
+    conc_points = {
+        pt
+        for fact in rule.conclusions
+        for pt in parse_predicate(fact)[1]
+        if is_point(pt)
+    }
     point_degrees = Counter(
-        pt for fact in rule.premises for pt in set(parse_predicate(fact)[1])
+        pt
+        for fact in rule.premises
+        for pt in set(parse_predicate(fact)[1])
+        if is_point(pt)
     )
 
     def _drop_priority(fact):
         kind, args = parse_predicate(fact)
-        pts = set(args)
+        pts = {pt for pt in args if is_point(pt)}
         ext = pts - conc_points
         min_ext_deg = min((point_degrees[p] for p in ext), default=999)
         return (
@@ -287,20 +291,25 @@ def _reprove_length(
 def _has_eligible_external_point(rule) -> bool:
     if not is_point_rule(rule):
         return False
-    heads = {p for head in rule.conclusions for p in parse_predicate(head)[1]}
+    heads = {
+        p for head in rule.conclusions for p in parse_predicate(head)[1] if is_point(p)
+    }
     degrees = Counter(
-        point for fact in rule.premises for point in frozenset(parse_predicate(fact)[1])
+        point
+        for fact in rule.premises
+        for point in frozenset(parse_predicate(fact)[1])
+        if is_point(point)
     )
     return any(deg <= 4 for point, deg in degrees.items() if point not in heads)
 
 
-def _reprove_external_points(rule, coordinates):
+def _reprove_external_points(rule, coordinates, *, attempt_seconds=0.15):
     """Try eliminating auxiliary points together with their binding conditions."""
     if not is_point_rule(rule):
         return None
 
     def points(fact):
-        return frozenset(parse_predicate(fact)[1])
+        return frozenset(pt for pt in parse_predicate(fact)[1] if is_point(pt))
 
     body = {fact: points(fact) for fact in rule.premises}
     guards = {fact: points(fact) for fact in rule.guards}
@@ -341,7 +350,7 @@ def _reprove_external_points(rule, coordinates):
             if refuted:
                 continue
             replacement = certify_algebraic_shortening(
-                rule, proposal, coordinates, seconds=0.15
+                rule, proposal, coordinates, seconds=attempt_seconds
             )
             if replacement is not None:
                 rule = replacement
@@ -356,11 +365,16 @@ def _reprove_external_points(rule, coordinates):
 
 def _external_point_groups(rule):
     """Prefer adjacent auxiliary points whose combined deletion removes facts."""
-    heads = {point for head in rule.conclusions for point in parse_predicate(head)[1]}
+    heads = {
+        point
+        for head in rule.conclusions
+        for point in parse_predicate(head)[1]
+        if is_point(point)
+    }
     incident = defaultdict(set)
     neighbors = defaultdict(set)
     for i, fact in enumerate(rule.premises):
-        external = set(parse_predicate(fact)[1]) - heads
+        external = {pt for pt in parse_predicate(fact)[1] if is_point(pt)} - heads
         for point in external:
             incident[point].add(i)
         for a, b in combinations(sorted(external), 2):
@@ -389,33 +403,359 @@ def _external_point_groups(rule):
     )
 
 
-def _reprove_external_groups(rule, coordinates, attempts):
+def _reprove_external_groups(rule, coordinates, attempts, *, attempt_seconds=0.5):
     if not is_point_rule(rule):
         return None
     current = rule
     chain = []
+    use_cached_filter = has_counterexample is _DEFAULT_HAS_COUNTEREXAMPLE and bool(
+        coordinates
+    )
+    cx_filter = (
+        RuleCounterexampleFilter(current, coordinates) if use_cached_filter else None
+    )
     for group, _ in _external_point_groups(rule)[:attempts]:
         retained = tuple(
             premise
             for premise in current.premises
-            if group.isdisjoint(parse_predicate(premise)[1])
+            if group.isdisjoint(
+                pt for pt in parse_predicate(premise)[1] if is_point(pt)
+            )
         )
-        bound = {point for premise in retained for point in parse_predicate(premise)[1]}
+        bound = {
+            point
+            for premise in retained
+            for point in parse_predicate(premise)[1]
+            if is_point(point)
+        }
         proposal = current._replace(
             premises=retained,
             guards=tuple(
                 guard
                 for guard in current.guards
-                if bound.issuperset(parse_predicate(guard)[1])
+                if bound.issuperset(
+                    pt for pt in parse_predicate(guard)[1] if is_point(pt)
+                )
             ),
         )
+        if not is_valid_shortening(current, proposal):
+            continue
+        refuted = (
+            cx_filter.has_counterexample(proposal)
+            if cx_filter is not None
+            else has_counterexample(current, proposal, coordinates)
+        )
+        if refuted:
+            continue
         replacement = certify_algebraic_shortening(
-            current, proposal, coordinates, seconds=0.8
+            current, proposal, coordinates, seconds=attempt_seconds
         )
         if replacement is not None:
             current = replacement
             chain.append(replacement)
+            if use_cached_filter:
+                cx_filter = RuleCounterexampleFilter(current, coordinates)
     return chain or None
+
+
+def _ddar_local_projection_candidates(
+    q: str,
+    plist: list[str],
+    guards: tuple[str, ...],
+    coordinates: list[tuple[str, float, float]],
+    *,
+    enable_rconst: bool = True,
+) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
+    """Derive q-free local built-in consequences purely from local witness geometry (zero priors)."""
+    ndg_guards = [g for g in guards if parse_predicate(g)[0] != "diff"]
+    q_ndg = [g for g in ndg_guards if q in parse_predicate(g)[1]]
+    if any(parse_predicate(g)[0] not in {"ncoll", "npara", "nperp"} for g in q_ndg):
+        return []
+
+    coord_map = {n: (x, y) for n, x, y in coordinates}
+    local_pts = {pt for f in plist for pt in parse_predicate(f)[1] if is_point(pt)}
+    if not (local_pts <= coord_map.keys()) or q not in local_pts:
+        return []
+    q_free_pts = sorted(local_pts - {q})
+    if len(q_free_pts) > 8:
+        return []
+
+    def _d2(a: str, b: str) -> float:
+        ax, ay = coord_map[a]
+        bx, by = coord_map[b]
+        return (ax - bx) ** 2 + (ay - by) ** 2
+
+    def _cross(a: str, b: str, c: str) -> float:
+        ax, ay = coord_map[a]
+        bx, by = coord_map[b]
+        cx, cy = coord_map[c]
+        return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+
+    def _is_coll(a: str, b: str, c: str) -> bool:
+        scale = max(_d2(a, b), _d2(b, c), _d2(a, c), 1.0)
+        return abs(_cross(a, b, c)) <= 1e-7 * scale
+
+    rewritten_q_guards: list[str] = []
+    if q_ndg:
+        collinear_lines = [
+            (u, v)
+            for i, u in enumerate(q_free_pts)
+            for v in q_free_pts[i + 1 :]
+            if _is_coll(u, v, q)
+        ]
+        if not collinear_lines:
+            return []
+        for g in q_ndg:
+            gk, ga = parse_predicate(g)
+            rewritten = None
+            for u, v in collinear_lines:
+                if gk == "ncoll" and len(ga) == 3 and q in ga:
+                    rem = [pt for pt in ga if pt != q]
+                    if len(rem) == 2 and any(pt in (u, v) for pt in rem):
+                        other_w = next((pt for pt in rem if pt not in (u, v)), None)
+                        if other_w is not None:
+                            rewritten = f"ncoll {other_w} {u} {v}"
+                            break
+                elif gk in ("npara", "nperp") and len(ga) == 4:
+                    segs = ((ga[0], ga[1]), (ga[2], ga[3]))
+                    q_segs = [seg for seg in segs if q in seg]
+                    if len(q_segs) == 1:
+                        other_in = q_segs[0][1] if q_segs[0][0] == q else q_segs[0][0]
+                        if other_in in (u, v):
+                            other_seg = segs[1] if q in segs[0] else segs[0]
+                            rewritten = f"{gk} {other_seg[0]} {other_seg[1]} {u} {v}"
+                            break
+            if rewritten is None:
+                return []
+            rewritten_q_guards.append(rewritten)
+
+    derived: dict[str, str] = {}
+    segs = [
+        (q_free_pts[i], q_free_pts[j])
+        for i in range(len(q_free_pts))
+        for j in range(i + 1, len(q_free_pts))
+    ]
+    for i, a in enumerate(q_free_pts):
+        for j in range(i + 1, len(q_free_pts)):
+            b = q_free_pts[j]
+            for k in range(j + 1, len(q_free_pts)):
+                c = q_free_pts[k]
+                if _is_coll(a, b, c):
+                    derived.setdefault(
+                        canonical(f"coll {a} {b} {c}"), f"coll {a} {b} {c}"
+                    )
+                    for m, u, v in ((a, b, c), (b, a, c), (c, a, b)):
+                        mx, my = coord_map[m]
+                        ux, uy = coord_map[u]
+                        vx, vy = coord_map[v]
+                        if (2 * mx - ux - vx) ** 2 + (
+                            2 * my - uy - vy
+                        ) ** 2 <= 1e-12 * max(_d2(u, v), 1.0):
+                            s = f"midp {m} {u} {v}"
+                            derived.setdefault(canonical(s), s)
+
+    for i, (a, b) in enumerate(segs):
+        ax, ay = coord_map[a]
+        bx, by = coord_map[b]
+        ux, uy = bx - ax, by - ay
+        lu2 = ux * ux + uy * uy
+        for j in range(i + 1, len(segs)):
+            c, d = segs[j]
+            cx, cy = coord_map[c]
+            dx, dy = coord_map[d]
+            vx, vy = dx - cx, dy - cy
+            lv2 = vx * vx + vy * vy
+            scale = max(lu2 * lv2, 1e-12)
+            if (ux * vy - uy * vx) ** 2 <= 1e-12 * scale:
+                s = f"para {a} {b} {c} {d}"
+                derived.setdefault(canonical(s), s)
+            if (ux * vx + uy * vy) ** 2 <= 1e-12 * scale:
+                s = f"perp {a} {b} {c} {d}"
+                derived.setdefault(canonical(s), s)
+            if abs(lu2 - lv2) <= 1e-7 * max(lu2, lv2, 1.0):
+                s = f"cong {a} {b} {c} {d}"
+                derived.setdefault(canonical(s), s)
+            if enable_rconst:
+                if abs(lu2 - 4.0 * lv2) <= 1e-7 * max(lu2, 1.0):
+                    s = f"rconst {a} {b} {c} {d} 2/1"
+                    derived.setdefault(canonical(s), s)
+                elif abs(lv2 - 4.0 * lu2) <= 1e-7 * max(lv2, 1.0):
+                    s = f"rconst {c} {d} {a} {b} 2/1"
+                    derived.setdefault(canonical(s), s)
+
+    for a, b, c, d in combinations(q_free_pts, 4):
+        for o in (a, b, c, d):
+            others = [pt for pt in (a, b, c, d) if pt != o]
+            d0 = _d2(o, others[0])
+            if abs(d0 - _d2(o, others[1])) <= 1e-7 * max(d0, 1.0) and abs(
+                d0 - _d2(o, others[2])
+            ) <= 1e-7 * max(d0, 1.0):
+                s = f"circle {o} {others[0]} {others[1]} {others[2]}"
+                derived.setdefault(canonical(s), s)
+        u = (coord_map[b][0] - coord_map[a][0], coord_map[b][1] - coord_map[a][1])
+        v = (coord_map[c][0] - coord_map[a][0], coord_map[c][1] - coord_map[a][1])
+        w = (coord_map[d][0] - coord_map[a][0], coord_map[d][1] - coord_map[a][1])
+        du = u[0] ** 2 + u[1] ** 2
+        dv = v[0] ** 2 + v[1] ** 2
+        dw = w[0] ** 2 + w[1] ** 2
+        det = (
+            du * (v[0] * w[1] - v[1] * w[0])
+            - dv * (u[0] * w[1] - u[1] * w[0])
+            + dw * (u[0] * v[1] - u[1] * v[0])
+        )
+        if abs(det) <= 1e-7 * max(du * dv, dv * dw, du * dw, 1.0):
+            s = f"cyclic {a} {b} {c} {d}"
+            derived.setdefault(canonical(s), s)
+
+    # Pure structural sort by arity (zero human predicate preference).
+    singles = sorted(
+        derived.values(),
+        key=lambda f: (len(parse_predicate(f)[1]), f),
+    )
+    out: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
+    if not q_ndg:
+        out.append(((), ()))
+    for f in singles[:12]:
+        out.append(((f,), tuple(rewritten_q_guards)))
+    if len(plist) >= 2 and len(singles) >= 2:
+        for i in range(min(4, len(singles))):
+            for j in range(i + 1, min(4, len(singles))):
+                out.append(((singles[i], singles[j]), tuple(rewritten_q_guards)))
+    return out
+
+
+def _has_builtin_bridge_candidate(rule) -> bool:
+    if not is_point_rule(rule):
+        return False
+    heads = {
+        pt
+        for head in rule.conclusions
+        for pt in parse_predicate(head)[1]
+        if is_point(pt)
+    }
+    deg = Counter(
+        pt
+        for fact in rule.premises
+        for pt in {a for a in parse_predicate(fact)[1] if is_point(a)}
+    )
+    return any(cnt in (1, 2, 3) and pt not in heads for pt, cnt in deg.items())
+
+
+def _reprove_ddar_point_projection(
+    rule,
+    coordinates,
+    *,
+    attempt_seconds=0.35,
+    enable_rconst=True,
+):
+    """Iteratively project out external points (deg 1..3) via 0-prior C++ DDAR closure."""
+    if not is_point_rule(rule) or not coordinates:
+        return None
+    current = rule
+    chain = []
+    attempted_sigs: set[tuple[str, tuple[str, ...]]] = set()
+    use_cached_filter = has_counterexample is _DEFAULT_HAS_COUNTEREXAMPLE
+    cx_filter = (
+        RuleCounterexampleFilter(current, coordinates) if use_cached_filter else None
+    )
+    while True:
+        heads = {
+            pt
+            for head in current.conclusions
+            for pt in parse_predicate(head)[1]
+            if is_point(pt)
+        }
+        pt_prems = defaultdict(list)
+        for fact in current.premises:
+            for pt in {a for a in parse_predicate(fact)[1] if is_point(a)}:
+                pt_prems[pt].append(fact)
+
+        progress = False
+        for q in sorted(pt_prems, key=lambda pt: (len(pt_prems[pt]), pt)):
+            if q in heads or len(pt_prems[q]) not in (1, 2, 3):
+                continue
+            plist = pt_prems[q]
+            sig = (q, tuple(sorted(plist)))
+            if sig in attempted_sigs:
+                continue
+            attempted_sigs.add(sig)
+            cands = _ddar_local_projection_candidates(
+                q, plist, current.guards, coordinates, enable_rconst=enable_rconst
+            )
+            if not cands:
+                continue
+            cur_pts = {
+                pt
+                for fact in current.premises
+                for pt in parse_predicate(fact)[1]
+                if is_point(pt)
+            }
+            for new_preds, extra_guards in cands:
+                retained = [fact for fact in current.premises if fact not in plist]
+                existing_canon = {canonical(fact) for fact in retained}
+                for np in new_preds:
+                    cn = canonical(np)
+                    if cn not in existing_canon:
+                        retained.append(np)
+                        existing_canon.add(cn)
+                bound = {
+                    pt
+                    for fact in retained
+                    for pt in parse_predicate(fact)[1]
+                    if is_point(pt)
+                }
+                if len(bound) >= len(cur_pts) and len(retained) >= len(
+                    current.premises
+                ):
+                    continue
+                kept_guards = [
+                    guard
+                    for guard in current.guards
+                    if bound.issuperset(
+                        pt for pt in parse_predicate(guard)[1] if is_point(pt)
+                    )
+                ]
+                for eg in extra_guards:
+                    if bound.issuperset(
+                        pt for pt in parse_predicate(eg)[1] if is_point(pt)
+                    ):
+                        kept_guards.append(eg)
+                proposal = trim_guards(
+                    current._replace(
+                        premises=tuple(retained),
+                        guards=tuple(dict.fromkeys(kept_guards)),
+                    ),
+                    True,
+                )
+                if not is_point_rule(proposal):
+                    continue
+                refuted = (
+                    cx_filter.has_counterexample(proposal)
+                    if cx_filter is not None
+                    else has_counterexample(current, proposal, coordinates)
+                )
+                if refuted:
+                    continue
+                if (
+                    certify_algebraic_rule_status(
+                        proposal,
+                        coordinates,
+                        seconds=attempt_seconds,
+                        skip_runtime_check=False,
+                    )
+                    != "certified"
+                ):
+                    continue
+                current = proposal
+                chain.append(proposal)
+                if use_cached_filter:
+                    cx_filter = RuleCounterexampleFilter(current, coordinates)
+                progress = True
+                break
+            if progress:
+                break
+        if not progress:
+            return chain or None
 
 
 def _recheck(
@@ -427,42 +767,7 @@ def _recheck(
     weaken_ncoll=False,
     drop_redundant_orientation=False,
 ):
-    rule, points, proposal, mode, attempts = task
-    if mode == "reduce-builtin":
-        if find_builtin_derivation is not _DEFAULT_FIND_BUILTIN:
-            return find_builtin_derivation(rule, points)
-        if attempt_seconds < 0.03:
-            return find_builtin_derivation(
-                rule, points, levels=4, timeout_seconds=attempt_seconds
-            )
-        return find_builtin_derivation(rule, points)
-    if mode == "reduce-builtin-cached":
-        if find_builtin_derivation is not _DEFAULT_FIND_BUILTIN:
-            proof = find_builtin_derivation(rule, points)
-            return ("proved", proof) if proof is not None else ("unknown", None)
-        return analyze_builtin_rule(rule, points)
-    if mode == "certify-shortening":
-        return certify_algebraic_shortening(
-            rule, proposal, points, seconds=attempt_seconds
-        )
-    if mode == "reduce-builtin-heads":
-        edits = []
-        for head in rule.conclusions:
-            target = rule._replace(conclusions=(head,))
-            if parse_predicate(head)[0] not in LINEAR_CONCLUSIONS:
-                continue
-            if not check_linear_conclusion(target):
-                continue
-            proof = find_builtin_derivation(target, points)
-            if proof is not None:
-                edits.append((head, proof._asdict()))
-        return edits or None
-    if mode == "slice-builtin-premises":
-        if builtin_shortening is not _DEFAULT_BUILTIN_SHORTENING:
-            return builtin_shortening(rule, points)
-        return builtin_shortening(rule, points, seconds=attempt_seconds)
-    if mode == "slice-equivalent-premises":
-        return certify_equivalent_slice(rule, proposal, points)
+    rule, points, _proposal, mode, attempts = task
     if mode == "reprove-length":
         return _reprove_length(
             rule,
@@ -473,9 +778,18 @@ def _recheck(
             adaptive_budget=adaptive_budget,
         )
     if mode == "reprove-external-points":
-        return _reprove_external_points(rule, points)
+        return _reprove_external_points(rule, points, attempt_seconds=attempt_seconds)
     if mode == "reprove-external-groups":
-        return _reprove_external_groups(rule, points, attempts)
+        return _reprove_external_groups(
+            rule, points, attempts, attempt_seconds=attempt_seconds
+        )
+    if mode == "reprove-builtin-bridges":
+        return _reprove_ddar_point_projection(
+            rule,
+            points,
+            attempt_seconds=attempt_seconds,
+            enable_rconst=not drop_redundant_orientation,
+        )
     if mode == "reprove-minimal-guards":
         return reprove_minimal_guards(
             rule,
@@ -504,20 +818,6 @@ def _recheck(
     return chain or None
 
 
-def _read_slices(path, bank):
-    slices = {}
-    if path is not None:
-        with path.open() as stream:
-            for line in stream:
-                row = json.loads(line)
-                rule = bank.get(row["name"])
-                if rule is not None and row.get("status") == "unchecked":
-                    proposal = slice_proof_premises(rule, row["trace"])
-                    if proposal is not None:
-                        slices[rule.name] = proposal
-    return slices
-
-
 def read_coordinates(path, needed):
     """Read only the needed rule coordinates from a JSONL file."""
     coordinates = {}
@@ -539,47 +839,6 @@ def read_coordinates(path, needed):
 _EQUIVALENT_MIN_PARALLEL = 256
 
 
-def _resolve_builtin_task(rule, mode, slices, builtin_cache):
-    task_mode = mode
-    task_proposal = slices.get(rule.name)
-    if builtin_cache is None:
-        return task_mode, task_proposal, False
-    cached = builtin_cache.get(rule.name)
-    if cached is None:
-        return task_mode, task_proposal, False
-    kind = cached[0]
-    if (
-        mode == "reduce-builtin"
-        and find_builtin_derivation is _DEFAULT_FIND_BUILTIN
-        and rule.conclusions == cached[2]
-        and (
-            (kind == "unsolved" and frozenset(rule.premises) <= cached[1])
-            or (kind == "solved_proposal" and rule.premises == cached[1])
-        )
-    ):
-        return None, None, True
-    if (
-        mode == "slice-builtin-premises"
-        and builtin_shortening is _DEFAULT_BUILTIN_SHORTENING
-    ):
-        if (
-            kind == "unsolved"
-            and frozenset(rule.premises) <= cached[1]
-            and rule.conclusions == cached[2]
-        ):
-            return None, None, True
-        if (
-            kind == "solved_proposal"
-            and rule.premises == cached[1]
-            and rule.conclusions == cached[2]
-        ):
-            task_proposal = cached[3]
-            if task_proposal is None:
-                return None, None, True
-            task_mode = "certify-shortening"
-    return task_mode, task_proposal, False
-
-
 def _equivalent_length_chunk(chunk_and_attempts):
     rules_chunk, attempts = chunk_and_attempts
     return [
@@ -592,8 +851,6 @@ def _select_reduction_targets(
     bank,
     mode,
     budget,
-    slices,
-    proof_traces,
     drop_redundant_orientation,
     max_target_premises=None,
     min_target_premises=None,
@@ -606,18 +863,12 @@ def _select_reduction_targets(
             else (lambda rule: (-len(rule.premises), rule.name))
         ),
     )
-    eligible = (rule for rule in ordered if proof_traces is None or rule.name in slices)
-    if max_target_premises is not None and mode in {
-        "reprove-length",
-        "slice-builtin-premises",
-    }:
+    eligible = iter(ordered)
+    if max_target_premises is not None and mode == "reprove-length":
         eligible = (
             rule for rule in eligible if len(rule.premises) <= max_target_premises
         )
-    if min_target_premises is not None and mode in {
-        "reprove-length",
-        "slice-builtin-premises",
-    }:
+    if min_target_premises is not None and mode == "reprove-length":
         eligible = (
             rule for rule in eligible if len(rule.premises) >= min_target_premises
         )
@@ -625,6 +876,8 @@ def _select_reduction_targets(
         eligible = (rule for rule in eligible if _external_point_groups(rule))
     elif mode == "reprove-external-points":
         eligible = (rule for rule in eligible if _has_eligible_external_point(rule))
+    elif mode == "reprove-builtin-bridges":
+        eligible = (rule for rule in eligible if _has_builtin_bridge_candidate(rule))
     elif mode == "reprove-minimal-guards":
         target_guards = (
             MINIMIZABLE_GUARDS | {"sameclock", "sameside"}
@@ -654,7 +907,12 @@ def _build_reduction_worker(
             attempt_seconds=attempt_seconds,
             adaptive_budget=adaptive_budget,
         )
-    if mode == "reprove-minimal-guards":
+    if mode in {
+        "reprove-minimal-guards",
+        "reprove-external-points",
+        "reprove-external-groups",
+        "reprove-builtin-bridges",
+    }:
         return partial(
             _recheck,
             attempt_seconds=attempt_seconds,
@@ -662,34 +920,11 @@ def _build_reduction_worker(
             weaken_ncoll=weaken_ncoll,
             drop_redundant_orientation=drop_redundant_orientation,
         )
-    if mode in {"reduce-builtin", "slice-builtin-premises"}:
-        return partial(
-            _recheck,
-            attempt_seconds=attempt_seconds,
-            adaptive_budget=adaptive_budget,
-        )
     return _recheck
 
 
-def _build_work_items(
-    targets, needed, mode, slices, builtin_cache, caching_builtin, stats
-):
-    work_items = []
-    default_task_mode = "reduce-builtin-cached" if caching_builtin else mode
-    for rule in targets:
-        if rule.name in needed:
-            continue
-        if builtin_cache is not None and not caching_builtin:
-            task_mode, task_proposal, skipped = _resolve_builtin_task(
-                rule, mode, slices, builtin_cache
-            )
-            if skipped:
-                stats["no_certificate"] += 1
-                continue
-        else:
-            task_mode = default_task_mode
-            task_proposal = slices.get(rule.name)
-        work_items.append((rule, task_mode, task_proposal))
+def _build_work_items(targets, needed, mode):
+    work_items = [(rule, mode, None) for rule in targets if rule.name not in needed]
     if work_items:
         configure_runtime(*COMPRESSION_PRELOAD)
     return work_items
@@ -699,48 +934,25 @@ def _record_reduction_edit(
     bank,
     rule,
     edit,
-    mode,
     chain_mode,
     algebraic_chain,
     stats,
     audit,
 ):
-    if mode == "reduce-builtin":
-        del bank[rule.name]
-        event = {
-            "method": "builtin_proof",
-            "certificate": edit._asdict(),
-            "replacement": None,
-        }
-    elif mode == "reduce-builtin-heads":
-        proved = dict(edit)
-        retained = tuple(head for head in rule.conclusions if head not in proved)
-        replacement = rule._replace(conclusions=retained) if retained else None
-        if replacement is None:
-            del bank[rule.name]
-        else:
-            bank[rule.name] = replacement
-        stats["removed_heads"] += len(proved)
-        event = {
-            "method": "builtin_head_proofs",
-            "certificates": proved,
-            "replacement": replacement.pipe() if replacement else None,
-        }
+    replacement = edit[-1] if chain_mode else edit
+    bank[rule.name] = replacement
+    stats["premises_removed"] += len(rule.premises) - len(replacement.premises)
+    stats["guards_removed"] += len(rule.guards) - len(replacement.guards)
+    event = {"replacement": replacement.pipe()}
+    if chain_mode:
+        event.update(
+            method="direct_algebra_and_ddar"
+            if algebraic_chain
+            else "exact_linear_implication",
+            steps=[step.pipe() for step in edit],
+        )
     else:
-        replacement = edit[-1] if chain_mode else edit
-        bank[rule.name] = replacement
-        stats["premises_removed"] += len(rule.premises) - len(replacement.premises)
-        stats["guards_removed"] += len(rule.guards) - len(replacement.guards)
-        event = {"replacement": replacement.pipe()}
-        if chain_mode:
-            event.update(
-                method="direct_algebra_and_ddar"
-                if algebraic_chain
-                else "exact_linear_implication",
-                steps=[step.pipe() for step in edit],
-            )
-        else:
-            event["method"] = "exact_algebra_and_ddar"
+        event["method"] = "exact_algebra_and_ddar"
     stats["accepted"] += 1
     audit.write(json.dumps({"original": rule.pipe(), **event}) + "\n")
 
@@ -836,12 +1048,9 @@ def run_premise_reduction(
     timeout,
     budget,
     premise_attempts=12,
-    proof_traces=None,
     training_coordinates=None,
     attempt_seconds=0.8,
     adaptive_budget=False,
-    builtin_cache=None,
-    record_builtin_cache=False,
     weaken_ncoll=False,
     drop_redundant_orientation=False,
     max_target_premises: int | None = None,
@@ -849,13 +1058,10 @@ def run_premise_reduction(
 ):
     """Run one premise- or guard-reduction pass and write audit logs."""
     output.mkdir(parents=True, exist_ok=False)
-    slices = _read_slices(proof_traces, bank)
     ordered, targets = _select_reduction_targets(
         bank,
         mode,
         budget,
-        slices,
-        proof_traces,
         drop_redundant_orientation,
         max_target_premises=max_target_premises,
         min_target_premises=min_target_premises,
@@ -873,9 +1079,6 @@ def run_premise_reduction(
     stats = Counter(missing_coordinates=len(needed))
     started = monotonic()
     reprove = mode == "reprove-length"
-    caching_builtin = (
-        mode == "reduce-builtin" and record_builtin_cache and builtin_cache is not None
-    )
     worker = _build_reduction_worker(
         mode,
         timeout,
@@ -888,6 +1091,7 @@ def run_premise_reduction(
     algebraic_chain = reprove or mode in {
         "reprove-external-points",
         "reprove-external-groups",
+        "reprove-builtin-bridges",
         "reprove-minimal-guards",
     }
     chain_mode = algebraic_chain or mode == "equivalent-length"
@@ -896,13 +1100,7 @@ def run_premise_reduction(
         and workers > 1
         and len(targets) >= _EQUIVALENT_MIN_PARALLEL
     )
-    work_items = (
-        None
-        if fork_equivalent
-        else _build_work_items(
-            targets, needed, mode, slices, builtin_cache, caching_builtin, stats
-        )
-    )
+    work_items = None if fork_equivalent else _build_work_items(targets, needed, mode)
     total_work = len(targets) - len(needed) if work_items is None else len(work_items)
 
     def _emit_audit_rows(completed_iter, audit, unresolved):
@@ -927,25 +1125,6 @@ def run_premise_reduction(
                 unresolved.write(json.dumps({"original": rule.pipe(), **result}) + "\n")
                 continue
             edit = result["output"]
-            if caching_builtin:
-                cache_status, payload = edit
-                if cache_status == "proved":
-                    edit = payload
-                else:
-                    if cache_status == "unsolved":
-                        builtin_cache[rule.name] = (
-                            "unsolved",
-                            frozenset(rule.premises),
-                            rule.conclusions,
-                        )
-                    elif cache_status == "solved_proposal":
-                        builtin_cache[rule.name] = (
-                            "solved_proposal",
-                            rule.premises,
-                            rule.conclusions,
-                            payload,
-                        )
-                    edit = None
             if reprove:
                 edit, expired = edit
                 if expired:
@@ -954,7 +1133,7 @@ def run_premise_reduction(
                 stats["no_certificate"] += 1
                 continue
             _record_reduction_edit(
-                bank, rule, edit, mode, chain_mode, algebraic_chain, stats, audit
+                bank, rule, edit, chain_mode, algebraic_chain, stats, audit
             )
 
     with (
@@ -1016,668 +1195,3 @@ def run_premise_reduction(
         report["attempt_seconds"] = attempt_seconds
     write_bank(output, bank, report)
     print(json.dumps(report))
-
-
-MINIMIZABLE_GUARDS = frozenset({"diff", "ncoll", "npara", "nperp", "ncyclic"})
-_ORIENTATION_GUARDS = frozenset({"sameclock", "sameside"})
-
-
-def guard_cost(guards):
-    """Rank guard tuples by count, orientation count, then heavy polynomial guards."""
-    ori = 0
-    heavy = 0
-    for guard in guards:
-        kind = parse_predicate(guard)[0]
-        if kind in _ORIENTATION_GUARDS:
-            ori += 1
-        elif kind in {"ncoll", "npara", "nperp", "ncyclic"}:
-            heavy += 1
-    return (len(guards), ori, heavy)
-
-
-def _cand_cost(cand):
-    return (
-        guard_cost(trim_native_distance_guards(cand, distance_chains=True).guards),
-        guard_cost(cand.guards),
-    )
-
-
-def select_guard_anchor(
-    non_diff,
-    diffs,
-    best_pair,
-    *,
-    prefer_diff=False,
-):
-    """Choose the best required anchor guard aligned with best_pair."""
-    if best_pair:
-        pair_set = set(best_pair)
-        diff_match = next(
-            (guard for guard in diffs if set(parse_predicate(guard)[1]) == pair_set),
-            None,
-        )
-        ncoll_match = next(
-            (
-                guard
-                for guard in non_diff
-                if guard.startswith("ncoll ")
-                and pair_set <= set(parse_predicate(guard)[1])
-            ),
-            None,
-        )
-        nperp_match = next(
-            (
-                guard
-                for guard in non_diff
-                if guard.startswith("nperp ")
-                and set(parse_predicate(guard)[1][:2])
-                == set(parse_predicate(guard)[1][2:])
-                == pair_set
-            ),
-            None,
-        )
-        ordered = (
-            (diff_match, ncoll_match, nperp_match)
-            if prefer_diff
-            else (ncoll_match, diff_match, nperp_match)
-        )
-        for choice in ordered:
-            if choice is not None:
-                return choice
-    if prefer_diff:
-        return (
-            (diffs[0] if diffs else None)
-            or next((guard for guard in non_diff if guard.startswith("ncoll ")), None)
-            or (non_diff[0] if non_diff else None)
-        )
-    return (
-        next((guard for guard in non_diff if guard.startswith("ncoll ")), None)
-        or (diffs[0] if diffs else None)
-        or (non_diff[0] if non_diff else None)
-    )
-
-
-def _weak_diffs_for(guards, existing_keys):
-    diffs = []
-    for guard in guards:
-        kind, points = parse_predicate(guard)
-        if kind in {"ncoll", "ncyclic"}:
-            for pair in combinations(sorted(set(points)), 2):
-                diff_guard = f"diff {pair[0]} {pair[1]}"
-                key = guard_key(diff_guard)
-                if key not in existing_keys:
-                    existing_keys.add(key)
-                    diffs.append(diff_guard)
-    return diffs
-
-
-def _finalize_guard_candidate(rule, kept_set, candidate_source, avail_keys):
-    kept_keys = {guard_key(guard) for guard in kept_set}
-    if not (kept_keys <= avail_keys):
-        return None
-
-    def _select(keys):
-        seen_keys = set()
-        selected = []
-        for guard in candidate_source:
-            key = guard_key(guard)
-            if key in keys and key not in seen_keys:
-                selected.append(guard)
-                seen_keys.add(key)
-        return rule._replace(guards=tuple(selected))
-
-    candidate = _select(kept_keys)
-    if not head_domains_hold(rule, candidate, runtime_domains=True):
-        dom_guards = [
-            guard
-            for conclusion in rule.conclusions
-            for guard in domain_guards(conclusion)
-        ]
-        needed_non_diff = {
-            guard_key(guard) for guard in dom_guards if not guard.startswith("diff ")
-        }
-        if needed_non_diff - kept_keys:
-            candidate = _select(kept_keys | needed_non_diff)
-        if not head_domains_hold(rule, candidate, runtime_domains=True):
-            needed_dom = {guard_key(guard) for guard in dom_guards}
-            candidate = _select(kept_keys | needed_dom)
-            if not head_domains_hold(rule, candidate, runtime_domains=True):
-                return None
-    return trim_guards(candidate, False)
-
-
-def _try_tier(
-    rule,
-    premises_text,
-    runtime_fixed,
-    orientation_guards,
-    required_guards,
-    propose_guards,
-    attempt_seconds,
-    tried_required,
-):
-    tried_required.add(frozenset(required_guards))
-    kept = set(runtime_fixed) | set(required_guards)
-    proposals = tuple(dict.fromkeys((*propose_guards, *orientation_guards)))
-    for goal in rule.conclusions:
-        status, added, _ = prove(
-            f"{premises_text} => {goal}",
-            tuple(required_guards),
-            lambda props=proposals: props,
-            seconds=attempt_seconds,
-            timings={},
-        )
-        if status != "certified":
-            return None, status
-        kept.update(added)
-    return kept, "certified"
-
-
-def _run_guard_attempts(try_tier, needs_guard, tier_anchor, pool):
-    if needs_guard:
-        return (
-            try_tier([tier_anchor], [g for g in pool if g != tier_anchor])
-            if tier_anchor
-            else (None, "rejected_model")
-        )
-    found, tier_status = try_tier([], pool)
-    if tier_status == "rejected_model" and tier_anchor:
-        found, tier_status = try_tier(
-            [tier_anchor], [g for g in pool if g != tier_anchor]
-        )
-    return found, tier_status
-
-
-def _clean_covered_diffs(rule, cand, candidate_source, avail_keys, try_tier):
-    for candidate_diff in [g for g in cand.guards if parse_predicate(g)[0] == "diff"]:
-        if candidate_diff not in cand.guards:
-            continue
-        diff_pts = set(parse_predicate(candidate_diff)[1])
-        covering = next(
-            (
-                g
-                for g in cand.guards
-                if g != candidate_diff
-                and parse_predicate(g)[0] in {"ncoll", "ncyclic"}
-                and diff_pts <= set(parse_predicate(g)[1])
-            ),
-            None,
-        )
-        if covering is not None:
-            other_props = [
-                g
-                for g in cand.guards
-                if g not in {candidate_diff, covering}
-                and parse_predicate(g)[0] in (*MINIMIZABLE_GUARDS, *_ORIENTATION_GUARDS)
-            ]
-            recheck_kept, _ = try_tier([covering], other_props)
-            if recheck_kept is None:
-                continue
-            cleaned = _finalize_guard_candidate(
-                rule, recheck_kept, candidate_source, avail_keys
-            )
-            if cleaned is not None and _cand_cost(cleaned) < _cand_cost(cand):
-                cand = cleaned
-    return cand
-
-
-def _weaken_ncoll_guards(
-    rule,
-    best_cand,
-    non_diff,
-    diff_only,
-    alg,
-    best_pair,
-    anchor,
-    orig_avail,
-    try_tier,
-    run_attempts,
-):
-    if best_cand is None:
-        weak_diffs = _weak_diffs_for(non_diff, {guard_key(g) for g in alg})
-        all_diffs = [*diff_only, *weak_diffs]
-        other_non_diff = [
-            g for g in non_diff if parse_predicate(g)[0] not in {"ncoll", "ncyclic"}
-        ]
-        weak_pool = [*all_diffs, *other_non_diff]
-        diff_anchor = select_guard_anchor(
-            non_diff, all_diffs, best_pair, prefer_diff=True
-        )
-        if diff_anchor and diff_anchor != anchor and all_diffs:
-            alt_kept, _ = run_attempts(diff_anchor, weak_pool)
-            if alt_kept is not None:
-                alt_source = list(dict.fromkeys([*rule.guards, *weak_diffs]))
-                alt_avail = orig_avail | {guard_key(g) for g in weak_diffs}
-                alt_cand = _finalize_guard_candidate(
-                    rule, alt_kept, alt_source, alt_avail
-                )
-                if alt_cand is not None:
-                    best_cand = _clean_covered_diffs(
-                        rule, alt_cand, alt_source, alt_avail, try_tier
-                    )
-    if best_cand is None:
-        return None
-    dom_keys = {
-        guard_key(guard)
-        for conclusion in rule.conclusions
-        for guard in domain_guards(conclusion)
-    }
-    weakenable = [
-        g
-        for g in best_cand.guards
-        if parse_predicate(g)[0] in {"ncoll", "ncyclic"}
-        and guard_key(g) not in dom_keys
-    ]
-    if not weakenable:
-        return best_cand
-
-    def _try_weaken(drop_set, base_cand):
-        drop_ordered = [g for g in base_cand.guards if g in drop_set]
-        kept_alg = [
-            g
-            for g in base_cand.guards
-            if g not in drop_set and parse_predicate(g)[0] in MINIMIZABLE_GUARDS
-        ]
-        kept_non_diff = [g for g in kept_alg if not g.startswith("diff ")]
-        kept_diffs = [g for g in kept_alg if g.startswith("diff ")]
-        sub_weak_diffs = _weak_diffs_for(drop_ordered, {guard_key(g) for g in kept_alg})
-        sub_diffs = [*kept_diffs, *sub_weak_diffs]
-        sub_pool = [*sub_diffs, *kept_non_diff]
-        sub_anchor = select_guard_anchor(
-            kept_non_diff, sub_diffs, best_pair, prefer_diff=True
-        )
-        alt_kept, _ = run_attempts(sub_anchor, sub_pool)
-        if alt_kept is None:
-            return None
-        sub_source = list(dict.fromkeys([*base_cand.guards, *sub_weak_diffs]))
-        sub_avail = orig_avail | {guard_key(g) for g in sub_weak_diffs}
-        alt_cand = _finalize_guard_candidate(rule, alt_kept, sub_source, sub_avail)
-        if alt_cand is not None:
-            alt_cand = _clean_covered_diffs(
-                rule, alt_cand, sub_source, sub_avail, try_tier
-            )
-        if alt_cand is not None and _cand_cost(alt_cand) < _cand_cost(base_cand):
-            return alt_cand
-        return None
-
-    alt = _try_weaken(set(weakenable), best_cand)
-    if alt is not None:
-        return alt
-    if 1 < len(weakenable) <= 3:
-        for guard in weakenable:
-            alt = _try_weaken({guard}, best_cand)
-            if alt is not None:
-                best_cand = alt
-    return best_cand
-
-
-def _runtime_verify_rule(rule, coordinates):
-    row = {
-        "points": [{"name": name, "x": x, "y": y} for name, x, y in coordinates],
-        "guards": ", ".join(rule.guards),
-        "rule_text": ", ".join(rule.premises) + " => " + ", ".join(rule.conclusions),
-    }
-    return (
-        all(check_statements(row, (*rule.premises, *rule.guards, *rule.conclusions)))
-        and check_runtime(row)["passed"]
-    )
-
-
-def reprove_minimal_guards(
-    rule,
-    coordinates,
-    *,
-    attempt_seconds=0.075,
-    adaptive_budget=False,
-    weaken_ncoll=False,
-    drop_redundant_orientation=False,
-):
-    """Find a smaller or weaker certified guard subset using optional-factor Singular search."""
-    if not is_point_rule(rule):
-        return None
-    if adaptive_budget:
-        n_in = len(rule.premises)
-        attempt_seconds = 0.12 if n_in <= 10 else (0.08 if n_in <= 16 else 0.06)
-    alg = [
-        guard
-        for guard in rule.guards
-        if parse_predicate(guard)[0] in MINIMIZABLE_GUARDS
-    ]
-    keep_fixed = [
-        guard
-        for guard in rule.guards
-        if parse_predicate(guard)[0] not in MINIMIZABLE_GUARDS
-    ]
-    orientation_guards = [
-        guard
-        for guard in keep_fixed
-        if parse_predicate(guard)[0] in _ORIENTATION_GUARDS
-    ]
-    runtime_fixed = (
-        [
-            guard
-            for guard in keep_fixed
-            if parse_predicate(guard)[0] not in _ORIENTATION_GUARDS
-        ]
-        if drop_redundant_orientation
-        else keep_fixed
-    )
-    if not alg and not (drop_redundant_orientation and orientation_guards):
-        return None
-    non_diff = [guard for guard in alg if not guard.startswith("diff ")]
-    diff_only = [guard for guard in alg if guard.startswith("diff ")]
-    best_pair = linear_anchor((*rule.premises, *alg))
-    premises_text = ", ".join(rule.premises)
-    tried_required = set()
-
-    def try_tier(required_guards, propose_guards):
-        return _try_tier(
-            rule,
-            premises_text,
-            runtime_fixed,
-            orientation_guards,
-            required_guards,
-            propose_guards,
-            attempt_seconds,
-            tried_required,
-        )
-
-    def run_attempts(tier_anchor, pool):
-        return _run_guard_attempts(try_tier, needs_guard, tier_anchor, pool)
-
-    needs_guard = not any(
-        parse_predicate(p)[0] in EXPLICIT_NONZERO for p in rule.premises
-    ) and any(domain_guards(g) for g in rule.conclusions)
-    has_weakenable = weaken_ncoll and any(
-        parse_predicate(g)[0] in {"ncoll", "ncyclic"} for g in non_diff
-    )
-    has_ori_opt = bool(drop_redundant_orientation and orientation_guards)
-    if needs_guard and not (len(alg) > 1 or has_weakenable or has_ori_opt):
-        return None
-
-    orig_avail = {guard_key(guard) for guard in (*rule.guards, *entailed_guards(rule))}
-    anchor = select_guard_anchor(non_diff, diff_only, best_pair, prefer_diff=False)
-
-    best_cand = None
-    if needs_guard and len(alg) <= 1 and not has_ori_opt:
-        if not has_weakenable:
-            return None
-        best_cand = rule
-    else:
-        kept, status = run_attempts(anchor, alg)
-        if (
-            kept is None
-            and status != "backend_timeout"
-            and diff_only
-            and non_diff
-            and len(diff_only) > 1
-            and frozenset(non_diff) not in tried_required
-        ):
-            kept, status = try_tier(non_diff, diff_only)
-        if kept is not None:
-            best_cand = _finalize_guard_candidate(rule, kept, rule.guards, orig_avail)
-            if best_cand is not None:
-                best_cand = _clean_covered_diffs(
-                    rule, best_cand, rule.guards, orig_avail, try_tier
-                )
-
-    if weaken_ncoll:
-        best_cand = _weaken_ncoll_guards(
-            rule,
-            best_cand,
-            non_diff,
-            diff_only,
-            alg,
-            best_pair,
-            anchor,
-            orig_avail,
-            try_tier,
-            run_attempts,
-        )
-    if best_cand is None:
-        return None
-    improved = (
-        _cand_cost(best_cand) < _cand_cost(rule)
-        if (weaken_ncoll or drop_redundant_orientation)
-        else len(best_cand.guards) < len(rule.guards)
-    )
-    if not improved:
-        return None
-    if coordinates and not _runtime_verify_rule(best_cand, coordinates):
-        return None
-    return [best_cand]
-
-
-_COINCIDENT_TOL = 1e-6
-
-
-def _normalize_points(raw_points):
-    if not raw_points:
-        return {}
-    coords = {}
-    for entry in raw_points:
-        if isinstance(entry, dict):
-            coords[entry["name"]] = (float(entry["x"]), float(entry["y"]))
-        else:
-            name, x, y = entry
-            coords[name] = (float(x), float(y))
-    return coords
-
-
-def _to_point_tuples(coords):
-    return [(name, x, y) for name, (x, y) in coords.items()]
-
-
-def _coincident_pairs(rule, coords):
-    premise_pts = sorted(
-        {
-            pt
-            for fact in rule.premises
-            for pt in parse_predicate(fact)[1]
-            if pt in coords
-        }
-    )
-    if len(premise_pts) < 2:
-        return ()
-    existing_concs = {canonical(c) for c in rule.conclusions}
-    existing_diffs = {
-        canonical(g) for g in rule.guards if parse_predicate(g)[0] == "diff"
-    }
-    pairs = []
-    for a, b in combinations(premise_pts, 2):
-        xa, ya = coords[a]
-        xb, yb = coords[b]
-        if math.hypot(xa - xb, ya - yb) >= _COINCIDENT_TOL:
-            continue
-        if canonical(f"eqpoint {a} {b}") in existing_concs:
-            continue
-        if canonical(f"diff {a} {b}") in existing_diffs:
-            continue
-        pairs.append((a, b))
-    return tuple(pairs)
-
-
-def _is_trivial_under_eqpoint(fact: str, rep: dict[str, str]) -> bool:
-    kind, args = parse_predicate(fact)
-    sub = tuple(rep.get(arg, arg) for arg in args)
-    n = len(sub)
-    if kind in {"cong", "para"} and n == 4:
-        return frozenset(sub[:2]) == frozenset(sub[2:])
-    if kind in {"eqangle", "eqratio"} and n == 8:
-        s0, s1, s2, s3 = (frozenset(sub[i : i + 2]) for i in range(0, 8, 2))
-        return (s0 == s2 and s1 == s3) or (s0 == s1 and s2 == s3)
-    if kind in {"simtri", "simtrir", "contri", "contrir"} and n == 6:
-        return sub[:3] == sub[3:]
-    if kind == "coll" and n == 3:
-        return len(set(sub)) < 3
-    if kind == "eqpoint" and n == 2:
-        return sub[0] == sub[1]
-    return False
-
-
-def _promote_worker(item):
-    rule, raw_points, pairs, attempt_seconds = item
-    coords = _normalize_points(raw_points)
-    pts = _to_point_tuples(coords)
-    parent = {}
-
-    def find(pt):
-        while parent.get(pt, pt) != pt:
-            parent[pt] = parent.get(parent[pt], parent[pt])
-            pt = parent[pt]
-        return pt
-
-    certified_pairs = []
-    for a, b in pairs:
-        if find(a) == find(b):
-            continue
-        candidate = rule._replace(conclusions=(f"eqpoint {a} {b}",))
-        status = certify_algebraic_rule_status(candidate, pts, seconds=attempt_seconds)
-        if status == "certified":
-            certified_pairs.append((a, b))
-            ra, rb = find(a), find(b)
-            if ra != rb:
-                parent[max(ra, rb)] = min(ra, rb)
-    if not certified_pairs:
-        return rule.name, None, 0
-
-    rep = {pt: find(pt) for pt in coords}
-    kept = []
-    seen = set()
-    dropped_trivial = 0
-    for conc in rule.conclusions:
-        if _is_trivial_under_eqpoint(conc, rep):
-            dropped_trivial += 1
-            continue
-        key = canonical(conc)
-        if key not in seen:
-            seen.add(key)
-            kept.append(conc)
-    for a, b in certified_pairs:
-        eq = "eqpoint " + " ".join(sorted((a, b)))
-        key = canonical(eq)
-        if key not in seen:
-            seen.add(key)
-            kept.append(eq)
-    if not kept:
-        kept = ["eqpoint " + " ".join(sorted(certified_pairs[0]))]
-    return rule.name, rule._replace(conclusions=tuple(kept)), dropped_trivial
-
-
-_PROMOTE_SCAN_RULES = None
-_PROMOTE_SCAN_COORDS = None
-
-
-def _promote_scan_worker(span: tuple[int, int]):
-    start, end = span
-    rules = _PROMOTE_SCAN_RULES
-    coords_map = _PROMOTE_SCAN_COORDS
-    found = []
-    for idx in range(start, end):
-        rule = rules[idx]
-        raw = coords_map.get(rule.name)
-        if not raw:
-            continue
-        coords = _normalize_points(raw)
-        pairs = _coincident_pairs(rule, coords)
-        if pairs:
-            found.append((idx, pairs))
-    return found
-
-
-def promote_eqpoint(
-    bank,
-    training_coordinates,
-    stage,
-    workers,
-    *,
-    attempt_seconds: float = 0.15,
-):
-    """Add certified eqpoint conclusions and drop conclusions trivialized by them."""
-    global _PROMOTE_SCAN_RULES, _PROMOTE_SCAN_COORDS
-    started = monotonic()
-    stage.mkdir()
-    tasks = []
-    if training_coordinates:
-        rules_list = list(bank.values())
-        local_workers = min(workers, os.cpu_count() or 1, 36)
-        if local_workers > 1 and len(rules_list) >= 4096:
-            n = len(rules_list)
-            n_chunks = min(n, max(local_workers * 4, 1))
-            chunk_size = (n + n_chunks - 1) // n_chunks
-            spans = [(i, min(i + chunk_size, n)) for i in range(0, n, chunk_size)]
-            _PROMOTE_SCAN_RULES = rules_list
-            _PROMOTE_SCAN_COORDS = training_coordinates
-            try:
-                with frozen_fork_pool(min(local_workers, len(spans))) as pool:
-                    for part in pool.map(_promote_scan_worker, spans):
-                        for idx, pairs in part:
-                            rule = rules_list[idx]
-                            tasks.append(
-                                (
-                                    rule,
-                                    training_coordinates[rule.name],
-                                    pairs,
-                                    attempt_seconds,
-                                )
-                            )
-            finally:
-                _PROMOTE_SCAN_RULES = None
-                _PROMOTE_SCAN_COORDS = None
-        else:
-            for rule in rules_list:
-                raw = training_coordinates.get(rule.name)
-                if not raw:
-                    continue
-                coords = _normalize_points(raw)
-                pairs = _coincident_pairs(rule, coords)
-                if pairs:
-                    tasks.append((rule, raw, pairs, attempt_seconds))
-
-    results = (
-        list(dispatch_items(_promote_worker, tasks, workers, chunk_size=8))
-        if tasks
-        else []
-    )
-    promoted_rules = 0
-    eqpoints_added = 0
-    trivial_dropped = 0
-    with (stage / "edits.jsonl").open("x") as audit:
-        for name, updated, dropped in results:
-            if updated is None:
-                continue
-            original = bank[name]
-            bank[name] = updated
-            promoted_rules += 1
-            eqpoints_added += sum(
-                1 for c in updated.conclusions if parse_predicate(c)[0] == "eqpoint"
-            ) - sum(
-                1 for c in original.conclusions if parse_predicate(c)[0] == "eqpoint"
-            )
-            trivial_dropped += dropped
-            audit.write(
-                json.dumps(
-                    {
-                        "original": original.pipe(),
-                        "replacement": updated.pipe(),
-                        "trivial_conclusions_dropped": dropped,
-                    }
-                )
-                + "\n"
-            )
-
-    write_bank(
-        stage,
-        bank,
-        {
-            "input_rules": len(bank),
-            "output_rules": len(bank),
-            "candidates": len(tasks),
-            "promoted_rules": promoted_rules,
-            "eqpoints_added": eqpoints_added,
-            "trivial_conclusions_dropped": trivial_dropped,
-            "premises": sum(len(r.premises) for r in bank.values()),
-            "guards": sum(len(r.guards) for r in bank.values()),
-            "seconds": monotonic() - started,
-        },
-    )

@@ -1,9 +1,10 @@
-"""Shared fork-pool and Ray distributed execution helpers."""
+"""Shared fork-pool, Ray distributed execution, and deadline helpers."""
 
 from __future__ import annotations
 
 import gc
 import multiprocessing
+import signal
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor
@@ -11,10 +12,33 @@ from contextlib import contextmanager
 from itertools import islice
 from typing import Any, TypeVar
 
-from ..ray_backend import is_ray_enabled, ray_map_chunks, ray_map_items
+from ..ray_backend import is_ray_enabled, ray_map_chunks
 
 T = TypeVar("T")
 R = TypeVar("R")
+
+
+class _SearchExpired(Exception):
+    pass
+
+
+def _expire_search(*_):
+    raise _SearchExpired
+
+
+def search_before_deadline(search, seconds):
+    """Run `search()` under a SIGALRM wall-clock deadline; return `(result, timed_out)`."""
+    if seconds is None:
+        return search(), False
+    previous = signal.signal(signal.SIGALRM, _expire_search)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        return search(), False
+    except _SearchExpired:
+        return None, True
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def dispatch_chunks(
@@ -45,48 +69,6 @@ def dispatch_chunks(
         )
     with frozen_fork_pool(min(workers, len(chunks)), freeze=freeze) as pool:
         return list(pool.map(fn, chunks))
-
-
-def dispatch_items(
-    fn: Callable[[T], R],
-    items: list[T],
-    workers: int,
-    *,
-    state: Any = None,
-    state_init: Callable[[Any], Any] | None = None,
-    chunk_size: int | None = None,
-    max_chunk_size: int = 256,
-    ordered: bool = True,
-    freeze: bool = True,
-) -> Iterator[R]:
-    """Stream fn(item) using Ray when enabled, else a frozen fork pool."""
-    if not items:
-        return
-    if workers <= 1 or len(items) <= 1:
-        for item in items:
-            yield fn(item)
-        return
-    if is_ray_enabled():
-        yield from ray_map_items(
-            fn,
-            items,
-            workers=workers,
-            chunk_size=chunk_size,
-            max_chunk_size=max_chunk_size,
-            state=state,
-            state_init=state_init,
-            ordered=ordered,
-        )
-        return
-    effective_chunksize = (
-        chunk_size
-        if chunk_size is not None
-        else min(
-            max_chunk_size, max(1, (len(items) + workers * 4 - 1) // (workers * 4))
-        )
-    )
-    with frozen_fork_pool(min(workers, len(items)), freeze=freeze) as pool:
-        yield from pool.map(fn, items, chunksize=effective_chunksize)
 
 
 @contextmanager
@@ -124,55 +106,6 @@ def fork_chunks(
         max(1, (len(items) + workers * 4 - 1) // (workers * 4)),
     )
     return [items[i : i + chunk_size] for i in range(0, len(items), chunk_size)]
-
-
-def map_frozen_fork(
-    fn: Callable[[T], R],
-    items: list[T],
-    workers: int,
-    *,
-    chunksize: int = 1,
-    freeze: bool = True,
-) -> list[R]:
-    """Map fn over items in a frozen fork pool when workers > 1."""
-    if workers <= 1 or len(items) <= 1:
-        return [fn(item) for item in items]
-    with frozen_fork_pool(workers, freeze=freeze) as pool:
-        return list(pool.map(fn, items, chunksize=chunksize))
-
-
-def iter_bounded_fork_map(
-    fn: Callable[[T], R],
-    items: list[T],
-    workers: int,
-    *,
-    chunksize: int,
-    window: int,
-    lifetime: int = 32768,
-    freeze: bool = True,
-) -> Iterator[R]:
-    """Stream pool.map results across bounded-lifetime fork pools."""
-    if workers <= 1 or len(items) <= 1:
-        for item in items:
-            yield fn(item)
-        return
-    if freeze:
-        gc.collect()
-        gc.freeze()
-    try:
-        context = multiprocessing.get_context("fork")
-        for offset in range(0, len(items), lifetime):
-            stop = min(len(items), offset + lifetime)
-            with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
-                for start in range(offset, stop, window):
-                    yield from pool.map(
-                        fn,
-                        items[start : min(start + window, stop)],
-                        chunksize=chunksize,
-                    )
-    finally:
-        if freeze:
-            gc.unfreeze()
 
 
 def iter_bounded_fork_submit(

@@ -24,11 +24,6 @@ def is_ray_enabled() -> bool:
     return _RAY_ENABLED
 
 
-def get_ray_address() -> str:
-    """Return the configured Ray cluster address."""
-    return _RAY_ADDRESS
-
-
 def ensure_ray_initialized(address: str | None = None) -> Any:
     """Connect to the Ray cluster if not already initialized and return the ray module."""
     import ray

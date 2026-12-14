@@ -3,29 +3,17 @@
 import heapq
 import json
 from collections import Counter
-from concurrent.futures import (
-    FIRST_COMPLETED,
-    ThreadPoolExecutor,
-    wait,
-)
-from contextlib import closing
-from itertools import islice
 from pathlib import Path
 from time import monotonic
 
 from ...api import DDAR
-from ...process_workers import Workers, configure_runtime
 from ..rules import parse_predicate
-from .model import write_bank
-from .short_reduction import search_before_deadline
 from .certificate import (
     builtin_theory,
-    certify_algebraic_shortening_status,
     certify_native_derivation,
-    slice_proof_premises,
 )
-from .model import COMPRESSION_PRELOAD, is_point_rule
-from .parallel import iter_bounded_fork_submit
+from .model import is_point_rule, write_bank
+from .parallel import iter_bounded_fork_submit, search_before_deadline
 from ..ray_backend import is_ray_enabled, ray_map_chunks, ray_map_items
 
 _RESTRICTED_BUILTINS = (
@@ -172,16 +160,6 @@ def prefilter_rules_with_core(
     }
 
 
-def _certify_native_slice(task):
-    rule, proposal, points, seconds = task
-    shortened, timed_out = certify_algebraic_shortening_status(
-        rule, proposal, points, seconds=seconds, skip_runtime_check=False
-    )
-    if shortened is not None:
-        return rule.name, "accepted", shortened
-    return rule.name, ("timeout" if timed_out else "rejected"), None
-
-
 def _prove_native_target(rule_name: str):
     (
         snapshot,
@@ -191,11 +169,10 @@ def _prove_native_target(rule_name: str):
         builtin_rules,
         max_levels,
         attempt_seconds,
-        slice_uncertified,
-        slice_min_premises,
         algebraic_seconds,
         algebraic_budget,
         unlock_aa_builtins,
+        prune_partial_heads,
     ) = _NATIVE_STATE
     target = snapshot[rule_name]
     points = coordinates[rule_name]
@@ -280,12 +257,23 @@ def _prove_native_target(rule_name: str):
                 )
                 if alt_proof is not None:
                     return "proved", alt_proof
-        if slice_uncertified and len(target.premises) >= slice_min_premises:
-            steps = tuple(
-                (list(stmt), [list(dep) for dep in deps], reason)
-                for stmt, deps, reason in trace
-            )
-            return "uncertified", slice_proof_premises(target, steps)
+        if prune_partial_heads and len(target.conclusions) >= 2:
+            partial_proved = {}
+            for head in target.conclusions:
+                sub_target = target._replace(conclusions=(head,))
+                sub_proof = certify_native_derivation(
+                    sub_target,
+                    snapshot,
+                    builtin_rules,
+                    trace,
+                    coordinates=points,
+                    algebraic_seconds=algebraic_seconds,
+                    algebraic_budget=algebraic_budget,
+                )
+                if sub_proof is not None:
+                    partial_proved[head] = sub_proof
+            if partial_proved:
+                return "partial_proved", partial_proved
         return "uncertified", None
 
     try:
@@ -396,83 +384,6 @@ def _has_eqar_premise(rule) -> bool:
     return any(p.startswith(("eqangle ", "eqratio ")) for p in rule.premises)
 
 
-def _apply_native_slices(
-    bank,
-    snapshot,
-    sliced_proposals,
-    coordinates,
-    workers,
-    slice_attempt_seconds,
-    counts,
-    audit,
-):
-    live_slices = [
-        (snapshot[name], proposal, coordinates[name], slice_attempt_seconds)
-        for name, proposal in sliced_proposals.items()
-        if bank.get(name) == snapshot[name] and name in coordinates
-    ]
-    counts["sliced_candidates"] = len(live_slices)
-    if not live_slices:
-        return
-    slice_wall = max(2.0, slice_attempt_seconds * 4 + 1.0)
-    if workers <= 1 or len(live_slices) == 1:
-        results = [
-            {"status": "ok", "output": _certify_native_slice(task)}
-            for task in live_slices
-        ]
-    else:
-        results = []
-        configure_runtime(*COMPRESSION_PRELOAD)
-        with (
-            closing(Workers(2048)) as children,
-            ThreadPoolExecutor(max_workers=workers) as pool,
-        ):
-            pending = iter(live_slices)
-            active = {
-                pool.submit(children.call, _certify_native_slice, task, slice_wall)
-                for task in islice(pending, workers * 2)
-            }
-            while active:
-                done, _ = wait(active, return_when=FIRST_COMPLETED)
-                for future in done:
-                    active.remove(future)
-                    nxt = next(pending, None)
-                    if nxt is not None:
-                        active.add(
-                            pool.submit(
-                                children.call, _certify_native_slice, nxt, slice_wall
-                            )
-                        )
-                    results.append(future.result())
-    for res in results:
-        if res["status"] != "ok":
-            counts[f"sliced_{res['status']}"] += 1
-            continue
-        rname, sl_status, shortened = res["output"]
-        counts[f"sliced_{sl_status}"] += 1
-        if (
-            sl_status == "accepted"
-            and shortened is not None
-            and bank.get(rname) == snapshot[rname]
-        ):
-            orig = snapshot[rname]
-            bank[rname] = shortened
-            counts["sliced_premises_removed"] += len(orig.premises) - len(
-                shortened.premises
-            )
-            counts["sliced_guards_removed"] += len(orig.guards) - len(shortened.guards)
-            audit.write(
-                json.dumps(
-                    {
-                        "original": orig.pipe(),
-                        "replacement": shortened.pipe(),
-                        "method": "native_trace_slice",
-                    }
-                )
-                + "\n"
-            )
-
-
 def _select_native_targets(
     snapshot: dict,
     coordinates: dict,
@@ -507,6 +418,7 @@ def _select_native_sources(
     source_rule_limit: int | None,
     prioritize_non_eqar: bool = True,
     diff_only_guards: bool = False,
+    allowed_guard_kinds: frozenset[str] | None = None,
 ) -> list:
     sort_key = (
         (
@@ -535,6 +447,12 @@ def _select_native_sources(
             and (
                 not diff_only_guards
                 or all(parse_predicate(g)[0] == "diff" for g in rule.guards)
+            )
+            and (
+                allowed_guard_kinds is None
+                or all(
+                    parse_predicate(g)[0] in allowed_guard_kinds for g in rule.guards
+                )
             )
             and (
                 source_max_premises is None or len(rule.premises) <= source_max_premises
@@ -569,11 +487,10 @@ def _init_ray_native_state(payload):
         builtin_rules,
         max_levels,
         attempt_seconds,
-        slice_uncertified,
-        slice_min_premises,
         algebraic_seconds,
         algebraic_budget,
         unlock_aa_builtins,
+        prune_partial_heads,
     ) = payload
     digest = hashlib.sha256("\n".join(source_pipes).encode("utf-8")).hexdigest()
     if _COMPILED_DDAR_DIGEST != digest or _COMPILED_DDAR_BANK is None:
@@ -588,11 +505,10 @@ def _init_ray_native_state(payload):
         builtin_rules,
         max_levels,
         attempt_seconds,
-        slice_uncertified,
-        slice_min_premises,
         algebraic_seconds,
         algebraic_budget,
         unlock_aa_builtins,
+        prune_partial_heads,
     )
     return True
 
@@ -610,15 +526,14 @@ def _execute_native_pass(
     source_rule_limit: int | None,
     target_max_premises: int | None,
     exclude_orientation_sources: bool,
-    slice_uncertified: bool,
-    slice_min_premises: int,
-    slice_attempt_seconds: float,
     prioritize_non_eqar: bool = True,
     diff_only_guards: bool = False,
     algebraic_seconds: float = 0.06,
     algebraic_budget: int = 6,
     unlock_aa_builtins: bool = False,
     skip_full_bank: bool = False,
+    allowed_guard_kinds: frozenset[str] | None = None,
+    prune_partial_heads: bool = False,
     include_targets: set[str] | None = None,
     retry_names: set[str] | None = None,
     unsolved_names: set[str] | None = None,
@@ -638,7 +553,7 @@ def _execute_native_pass(
     )
     counts = Counter()
     proved = {}
-    sliced_proposals = {}
+    partial_proved = {}
     compiled_sources = 0
     if targets:
         config, builtin_rules = _native_config()
@@ -652,6 +567,7 @@ def _execute_native_pass(
             source_rule_limit=source_rule_limit,
             prioritize_non_eqar=prioritize_non_eqar,
             diff_only_guards=diff_only_guards,
+            allowed_guard_kinds=allowed_guard_kinds,
         )
         compiled_sources = len(source_rules)
         source_pipes = [rule.pipe() for rule in source_rules]
@@ -669,11 +585,10 @@ def _execute_native_pass(
                 builtin_rules,
                 max_levels,
                 attempt_seconds,
-                slice_uncertified,
-                slice_min_premises,
                 algebraic_seconds,
                 algebraic_budget,
                 unlock_aa_builtins,
+                prune_partial_heads,
             )
             chunk_sz = (
                 1
@@ -706,11 +621,10 @@ def _execute_native_pass(
                 builtin_rules,
                 max_levels,
                 attempt_seconds,
-                slice_uncertified,
-                slice_min_premises,
                 algebraic_seconds,
                 algebraic_budget,
                 unlock_aa_builtins,
+                prune_partial_heads,
             )
             result_iter = iter_bounded_fork_submit(
                 _prove_native_target,
@@ -724,9 +638,11 @@ def _execute_native_pass(
                 counts[status] += 1
                 if status == "proved" and payload is not None:
                     proved[rule_name] = payload
+                elif status == "partial_proved" and payload is not None:
+                    partial_proved[rule_name] = payload
+                    if uncertified_names is not None:
+                        uncertified_names.add(rule_name)
                 elif status == "uncertified":
-                    if payload is not None:
-                        sliced_proposals[rule_name] = payload
                     if uncertified_names is not None:
                         uncertified_names.add(rule_name)
                 elif status == "timeout" and retry_names is not None:
@@ -754,17 +670,44 @@ def _execute_native_pass(
             _NATIVE_STATE = None
 
     _commit_proved_rules(bank, snapshot, proved, counts, audit, stale_names=retry_names)
-    if slice_uncertified and sliced_proposals:
-        _apply_native_slices(
-            bank,
-            snapshot,
-            sliced_proposals,
-            coordinates,
-            workers,
-            slice_attempt_seconds,
-            counts,
-            audit,
-        )
+    if partial_proved:
+        for name, head_proofs in partial_proved.items():
+            if name not in bank or bank[name] != snapshot[name]:
+                continue
+            orig = snapshot[name]
+            removed_heads = []
+            for head, sub_proof in head_proofs.items():
+                sources_ok = all(
+                    s not in snapshot or s == name or bank.get(s) == snapshot[s]
+                    for s in sub_proof.sources
+                )
+                if sources_ok:
+                    removed_heads.append(head)
+            if not removed_heads:
+                continue
+            rem_set = set(removed_heads)
+            retained = tuple(h for h in orig.conclusions if h not in rem_set)
+            if not retained:
+                del bank[name]
+                counts["removed"] += 1
+                counts["partial_heads_removed"] += len(removed_heads)
+                rep_str = None
+            else:
+                updated = orig._replace(conclusions=retained)
+                bank[name] = updated
+                counts["partial_heads_removed"] += len(removed_heads)
+                rep_str = updated.pipe()
+            audit.write(
+                json.dumps(
+                    {
+                        "original": orig.pipe(),
+                        "method": "partial_head_proofs",
+                        "removed_heads": removed_heads,
+                        "replacement": rep_str,
+                    }
+                )
+                + "\n"
+            )
     return counts, compiled_sources, len(targets), monotonic() - pass_started
 
 
@@ -781,15 +724,14 @@ def run_native_leave_one(
     source_rule_limit: int | None = None,
     target_max_premises: int | None = None,
     exclude_orientation_sources: bool = False,
-    slice_uncertified: bool = False,
-    slice_min_premises: int = 11,
-    slice_attempt_seconds: float = 0.20,
     prioritize_non_eqar: bool = True,
     diff_only_guards: bool = False,
     algebraic_seconds: float = 0.06,
     algebraic_budget: int = 6,
     unlock_aa_builtins: bool = False,
     skip_full_bank: bool = False,
+    allowed_guard_kinds: frozenset[str] | None = None,
+    prune_partial_heads: bool = False,
     pass_configs: tuple[dict, ...] | None = None,
 ):
     """Attempt leave-one-out proofs via fork-shared compiled DDAR."""
@@ -803,15 +745,14 @@ def run_native_leave_one(
         "source_rule_limit": source_rule_limit,
         "target_max_premises": target_max_premises,
         "exclude_orientation_sources": exclude_orientation_sources,
-        "slice_uncertified": slice_uncertified,
-        "slice_min_premises": slice_min_premises,
-        "slice_attempt_seconds": slice_attempt_seconds,
         "prioritize_non_eqar": prioritize_non_eqar,
         "diff_only_guards": diff_only_guards,
         "algebraic_seconds": algebraic_seconds,
         "algebraic_budget": algebraic_budget,
         "unlock_aa_builtins": unlock_aa_builtins,
         "skip_full_bank": skip_full_bank,
+        "allowed_guard_kinds": allowed_guard_kinds,
+        "prune_partial_heads": prune_partial_heads,
     }
     specs = (
         tuple({**base_kwargs, **override} for override in pass_configs)
@@ -869,7 +810,6 @@ def run_native_leave_one(
                     "attempt_seconds": spec["attempt_seconds"],
                     "source_max_premises": spec["source_max_premises"],
                     "source_rule_limit": spec["source_rule_limit"],
-                    "slice_uncertified": spec["slice_uncertified"],
                     "seconds": p_seconds,
                 }
             )
@@ -886,7 +826,6 @@ def run_native_leave_one(
         "source_max_eqar_premises": last_spec["source_max_eqar_premises"],
         "source_rule_limit": last_spec["source_rule_limit"],
         "exclude_orientation_sources": last_spec["exclude_orientation_sources"],
-        "slice_uncertified": last_spec["slice_uncertified"],
         "compiled_sources": pass_summaries[-1]["compiled_sources"],
         "seconds": monotonic() - started,
     }

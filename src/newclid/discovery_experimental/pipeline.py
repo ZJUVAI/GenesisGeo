@@ -32,17 +32,16 @@ from .checkpoint_io import (
 from .compression import Rule, compress_rule_bank, split
 from .compression.certificate import certify_entailed_coverage
 from .compression.coverage import remove_renamed_covered_rules
-from .compression.model import CompressionConfig, read_bank, write_bank
+from .compression.model import CompressionConfig, read_bank
 from .compression.guards import (
     trim_native_angle_guards,
     trim_native_distance_guards,
-    trim_native_guards,
     trim_native_ncoll_guards,
     trim_native_slope_guards,
 )
 from .compression.model import COMPRESSION_PRELOAD
 from .compression.registry import resolve_disabled_stages
-from .compression.workflow import compress_by_proof, finish_deep_compression
+from .compression.workflow import compress_by_proof
 from .extraction import extract
 from .rules import split_rule_text
 
@@ -209,14 +208,48 @@ def extract_candidates(
     shrink_dag_frontiers=False,
     structural_names=False,
     workers=1,
+    max_premises_filter=None,
 ):
     transform = partial(
         _extract_proof,
         include_local_compositions=include_local_compositions,
         shorten_frontiers=shorten_frontiers,
         structural_names=structural_names,
+        max_premises_filter=max_premises_filter,
         **({"shrink_dag_frontiers": True} if shrink_dag_frontiers else {}),
     )
+    if proof_support is None:
+        seen_texts: set[str] = set()
+        with (
+            source.open() as stream,
+            closing(
+                _extracted_proofs(
+                    enumerate(islice(stream, limit), 1),
+                    transform,
+                    workers,
+                    dedup_chunks=True,
+                )
+            ) as results,
+        ):
+            while True:
+                started = perf_counter()
+                result = next(results, None)
+                if result is None:
+                    break
+                n_proofs, n_occ, rows = result
+                stats["proofs"] += n_proofs
+                stats["occurrences"] += n_occ
+                fresh = []
+                for row in rows:
+                    txt = row["rule_text"]
+                    if txt not in seen_texts:
+                        seen_texts.add(txt)
+                        stats["candidates"] += 1
+                        fresh.append(row)
+                timing["extraction_and_dedup"] += perf_counter() - started
+                yield from fresh
+        return
+
     with (
         TemporaryDirectory(prefix=".index-", dir=output) as scratch,
         closing(sqlite3.connect(f"{scratch}/dedup.sqlite")) as database,
@@ -226,10 +259,9 @@ def extract_candidates(
         ) as results,
     ):
         database.execute("CREATE TABLE rules (text TEXT PRIMARY KEY) WITHOUT ROWID")
-        if proof_support is not None:
-            database.execute(
-                "CREATE TABLE support (rule_id TEXT, seed TEXT, PRIMARY KEY (rule_id, seed)) WITHOUT ROWID"
-            )
+        database.execute(
+            "CREATE TABLE support (rule_id TEXT, seed TEXT, PRIMARY KEY (rule_id, seed)) WITHOUT ROWID"
+        )
         while True:
             started = perf_counter()
             result = next(results, None)
@@ -245,45 +277,82 @@ def extract_candidates(
                 ).rowcount:
                     stats["candidates"] += 1
                     fresh.append(row)
-            if proof_support is not None:
-                proof_rules = {row["rule_id"] for row in rows}
-                if seed is None:
-                    proof_support.update(proof_rules)
-                else:
-                    seed_key = json.dumps(seed, sort_keys=True)
-                    for identifier in proof_rules:
-                        if database.execute(
-                            "INSERT OR IGNORE INTO support VALUES (?, ?)",
-                            (identifier, seed_key),
-                        ).rowcount:
-                            proof_support[identifier] += 1
+            proof_rules = {row["rule_id"] for row in rows}
+            if seed is None:
+                proof_support.update(proof_rules)
+            else:
+                seed_key = json.dumps(seed, sort_keys=True)
+                for identifier in proof_rules:
+                    if database.execute(
+                        "INSERT OR IGNORE INTO support VALUES (?, ?)",
+                        (identifier, seed_key),
+                    ).rowcount:
+                        proof_support[identifier] += 1
             if line % 4096 == 0:
                 database.commit()
             timing["extraction_and_dedup"] += perf_counter() - started
             yield from fresh
 
 
-def _extract_proof(item, **options):
+def _extract_proof(item, max_premises_filter=None, **options):
     line, raw = item
     try:
         record = json.loads(raw)
-        return line, record.get("seed"), tuple(extract(record, line, **options))
+        rows = extract(record, line, **options)
+        if max_premises_filter is not None:
+            rows = (
+                r
+                for r in rows
+                if len(split_rule_text(r["rule_text"])[0]) <= max_premises_filter
+            )
+        return line, record.get("seed"), tuple(rows)
     except (ValueError, IndexError, KeyError) as error:
         raise ValueError(f"Invalid proof on line {line}: {error}") from error
 
 
-def _extracted_proofs(inputs, transform, workers):
+def _extracted_proofs(inputs, transform, workers, *, dedup_chunks=False):
     if workers == 1:
-        yield from map(transform, inputs)
+        if dedup_chunks:
+            for item in inputs:
+                _, _, rows = transform(item)
+                yield 1, len(rows), rows
+        else:
+            yield from map(transform, inputs)
         return
     from .ray_backend import is_ray_enabled, ray_map_chunks
 
     if is_ray_enabled():
-        chunk_size = 512
+        chunk_size = 2048 if dedup_chunks else 512
 
         def _chunk_stream():
             while batch := list(islice(inputs, chunk_size)):
                 yield batch
+
+        if dedup_chunks:
+
+            def _extract_chunk_dedup(batch):
+                local_seen: set[str] = set()
+                unique_rows = []
+                n_occ = 0
+                for item in batch:
+                    _, _, rows = transform(item)
+                    n_occ += len(rows)
+                    for row in rows:
+                        txt = row["rule_text"]
+                        if txt not in local_seen:
+                            local_seen.add(txt)
+                            unique_rows.append(row)
+                return len(batch), n_occ, unique_rows
+
+            for chunk_res in ray_map_chunks(
+                _extract_chunk_dedup,
+                _chunk_stream(),
+                workers=workers,
+                ordered=True,
+                max_in_flight=max(workers * 2, 128),
+            ):
+                yield chunk_res
+            return
 
         def _extract_chunk(batch):
             return [transform(item) for item in batch]
@@ -297,13 +366,18 @@ def _extracted_proofs(inputs, transform, workers):
         ):
             yield from chunk_results
         return
-    # Keep only a bounded batch in flight and yield in source order, so SQLite
-    # still records the first occurrence of every candidate and its coordinates.
+    # Keep only a bounded batch in flight and yield in source order, so first
+    # occurrence of every candidate and its coordinates are preserved.
     with ProcessPoolExecutor(
         max_workers=workers, mp_context=get_context("spawn")
     ) as pool:
         while batch := tuple(islice(inputs, 32 * workers)):
-            yield from pool.map(transform, batch, chunksize=8)
+            for res in pool.map(transform, batch, chunksize=8):
+                if dedup_chunks:
+                    _, _, rows = res
+                    yield 1, len(rows), rows
+                else:
+                    yield res
 
 
 def read_candidates(source, limit, stats, *, skip=0):
@@ -464,6 +538,7 @@ def _stage_candidates(source, output, settings, stats, timing, workers, resume):
                     shrink_dag_frontiers=settings.get("shrink_dag_frontiers", False),
                     structural_names=settings["structural_names"],
                     workers=workers,
+                    max_premises_filter=settings.get("max_premises_filter"),
                 ):
                     stream.write(json.dumps(row) + "\n")
             timing["extraction_and_dedup"] = perf_counter() - started
@@ -533,7 +608,9 @@ def _open_candidate_stream(
     candidate_input,
     staged_input,
     reuse_certification,
+    reuse_certified_bank=None,
     resume_certification,
+    max_new_premises=None,
     min_proof_support,
     include_local_compositions,
     shorten_frontiers,
@@ -544,8 +621,12 @@ def _open_candidate_stream(
     outcomes,
     backends,
 ):
+    from .ray_backend import is_ray_enabled
+
     local_cpus = os.cpu_count() or 1
-    if staged_input:
+    if is_ray_enabled():
+        extraction_workers = max(1, workers)
+    elif staged_input:
         extraction_workers = min(32, local_cpus, max(1, workers))
     else:
         extraction_workers = min(24, local_cpus, max(1, workers // 5))
@@ -560,6 +641,12 @@ def _open_candidate_stream(
         }
         if shrink_dag_frontiers:
             stage_settings["shrink_dag_frontiers"] = True
+        if (
+            max_new_premises is not None
+            and reuse_certification is None
+            and reuse_certified_bank is None
+        ):
+            stage_settings["max_premises_filter"] = max_new_premises
         candidate_source = _stage_candidates(
             source,
             output,
@@ -868,7 +955,9 @@ def run(
         candidate_input=candidate_input,
         staged_input=staged_input,
         reuse_certification=reuse_certification,
+        reuse_certified_bank=reuse_certified_bank,
         resume_certification=resume_certification,
+        max_new_premises=max_new_premises,
         min_proof_support=min_proof_support,
         include_local_compositions=include_local_compositions,
         shorten_frontiers=shorten_frontiers,
@@ -1056,64 +1145,6 @@ def compress_certification_checkpoint(
         disabled_stages=disabled,
         compression_config=CompressionConfig(**cfg_kwargs) if cfg_kwargs else None,
     )
-
-
-def resume_length_checkpoint(
-    source,
-    output,
-    *,
-    workers,
-    disabled_stages=None,
-    max_premises=_UNSET,
-):
-    """Export a bank from a trusted discovery run's completed length checkpoint."""
-    disabled = resolve_disabled_stages(disabled_stages)
-    started = perf_counter()
-    stage = source / "proof-compression" / "reprove-length"
-    summary = json.loads((stage / "summary.json").read_text())
-    bank = read_bank(stage / "rules_discovered.txt")
-    if (
-        summary["mode"] != "reprove-length"
-        or summary["output_rules"] != len(bank)
-        or summary["premises"] != sum(len(rule.premises) for rule in bank.values())
-        or summary["guards"] != sum(len(rule.guards) for rule in bank.values())
-    ):
-        raise ValueError("Expected the complete length-reproof checkpoint")
-    certified, _, _ = read_certification_checkpoint(source)
-    rules, coordinates, original_names = _prepare_certified_rules(
-        [rule for _, rule, _ in certified], [points for _, _, points in certified]
-    )
-    if not bank.keys() <= {rule.name for rule in rules}:
-        raise ValueError("Length-reproof snapshot contains unknown rule names")
-    output.mkdir(parents=True, exist_ok=False)
-    finish_deep_compression(
-        bank,
-        output / "proof-compression",
-        workers,
-        coordinates,
-        disabled_stages=disabled,
-        config=CompressionConfig(max_premises=max_premises),
-    )
-    final_bank = {
-        rule.name: trim_native_guards(bank[rule.name], distance_chains=True)._replace(
-            name=original_names.get(rule.name, rule.name)
-        )
-        for rule in rules
-        if rule.name in bank
-    }
-    report = {
-        "input": str(stage.resolve()),
-        "workers": workers,
-        "input_rules": summary["output_rules"],
-        "output_rules": len(final_bank),
-        "premises": sum(len(rule.premises) for rule in final_bank.values()),
-        "guards": sum(len(rule.guards) for rule in final_bank.values()),
-        "seconds": perf_counter() - started,
-    }
-    if disabled:
-        report["disabled_stages"] = sorted(disabled)
-    write_bank(output, final_bank, report)
-    return report
 
 
 def _finish_discovery(
