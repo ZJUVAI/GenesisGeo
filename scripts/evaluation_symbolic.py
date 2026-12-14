@@ -78,13 +78,18 @@ def load_baseline(source, config, suites):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--suite", action="append", nargs=2, metavar=("PATH", "COUNT"), required=True
+        "--suite",
+        action="append",
+        nargs=2,
+        metavar=("PATH", "COUNT"),
+        default=None,
+        help="Benchmark suite (path count). Defaults to IMO-30, JGEX-231, HAGeo-409.",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--additions", type=Path)
     parser.add_argument("--aux-rules", type=Path, default=None)
-    parser.add_argument("--aux-top-k", type=int, default=256)
-    parser.add_argument("--aux-branch-seconds", type=float, default=1.0)
+    parser.add_argument("--aux-top-k", type=int, default=512)
+    parser.add_argument("--aux-branch-seconds", type=float, default=0.12)
     mode.add_argument("--baseline-only", action="store_true")
     parser.add_argument("--native-bank", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
@@ -93,17 +98,12 @@ def main():
         type=Path,
         help="Directory of baseline CSVs and configuration for the same suites and seeds.",
     )
-    parser.add_argument("--seeds", nargs="+", type=int, default=[123, 124, 125])
-    parser.add_argument("--solve-seconds", type=int, default=60)
-    parser.add_argument("--wall-seconds", type=int, default=120)
+    parser.add_argument("--seeds", nargs="+", type=int, default=[123])
+    parser.add_argument("--solve-seconds", type=int, default=240)
+    parser.add_argument("--wall-seconds", type=int, default=300)
     parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--tasks-per-worker", type=int, default=1)
-    parser.add_argument("--build-attempts", type=int, default=64)
     parser.add_argument("--builtin-first", action="store_true")
     parser.add_argument("--early-dedup", action="store_true")
-    parser.add_argument("--anchored-first", action="store_true")
-    parser.add_argument("--shortlist-first", action="store_true")
-    parser.add_argument("--fact-anchored-first", action="store_true")
     parser.add_argument(
         "--bound-checks-first",
         action="store_true",
@@ -120,15 +120,16 @@ def main():
         help="Ray cluster address when --use-ray is set (default: auto).",
     )
     args = parser.parse_args()
+    if not args.suite:
+        args.suite = [
+            ["benchmarks/imo_30.txt", "30"],
+            ["benchmarks/jgex_231.txt", "231"],
+            ["benchmarks/hageo_409.txt", "409"],
+        ]
+    tasks_per_worker = 1
+    build_attempts = 64
     if (
-        min(
-            args.solve_seconds,
-            args.wall_seconds,
-            args.workers,
-            args.build_attempts,
-            args.tasks_per_worker,
-        )
-        <= 0
+        min(args.solve_seconds, args.wall_seconds, args.workers) <= 0
         or args.wall_seconds < args.solve_seconds
     ):
         parser.error("positive limits required and wall limit must cover solve limit")
@@ -146,14 +147,8 @@ def main():
         or args.additions.name.endswith(".pipe.txt")
         or any("|" in line for line in rule_lines)
     )
-    if args.fact_anchored_first and not guarded:
-        parser.error("--fact-anchored-first requires a native rule bank")
     if args.bound_checks_first and not guarded:
         parser.error("--bound-checks-first requires a native rule bank")
-    if args.shortlist_first and not guarded:
-        parser.error("--shortlist-first requires a native rule bank")
-    if args.anchored_first and not guarded:
-        parser.error("--anchored-first requires a native rule bank")
     if args.early_dedup and not guarded:
         parser.error("--early-dedup requires a native rule bank")
     if args.builtin_first and not guarded:
@@ -189,16 +184,13 @@ def main():
     config = {
         "builtin_first": args.builtin_first,
         "early_dedup": args.early_dedup,
-        "anchored_first": args.anchored_first,
-        "shortlist_first": args.shortlist_first,
-        "fact_anchored_first": args.fact_anchored_first,
         "bound_checks_first": args.bound_checks_first,
         "seeds": args.seeds,
         "solve_seconds": args.solve_seconds,
         "wall_seconds": args.wall_seconds,
         "workers": args.workers,
-        "tasks_per_worker": args.tasks_per_worker,
-        "build_max_attempts": args.build_attempts,
+        "tasks_per_worker": tasks_per_worker,
+        "build_max_attempts": build_attempts,
         "evaluator_sha256": digest(Path(__file__)),
         "thread_env": {
             key: os.environ.get(key)
@@ -257,13 +249,13 @@ def main():
                     rules,
                     args.solve_seconds,
                     args.wall_seconds,
-                    args.build_attempts,
+                    build_attempts,
                     guarded,
                     args.builtin_first,
                     args.early_dedup,
-                    args.anchored_first,
-                    args.shortlist_first,
-                    args.fact_anchored_first,
+                    False,
+                    False,
+                    False,
                     args.bound_checks_first,
                 )
                 for name, problem in problems.items()
@@ -280,15 +272,13 @@ def main():
                         log_to_driver=False,
                     )
                 ray_cpus = max(1, int(ray.cluster_resources().get("CPU", args.workers)))
-                eff_workers = (
-                    args.workers if "--workers" in os.sys.argv else ray_cpus
-                )
+                eff_workers = args.workers if "--workers" in os.sys.argv else ray_cpus
                 rules_payload_ref = ray.put(
                     (
                         guarded and not args.baseline_only,
                         additions_bytes,
                         additions_digest,
-                        args.tasks_per_worker,
+                        tasks_per_worker,
                         aux_bytes,
                         aux_digest,
                         args.aux_top_k,
@@ -329,7 +319,9 @@ def main():
                                 tmp_tmp.replace(tmp_aux)
                             os.environ["NEWCLID_TIER2_AUX_RULES"] = str(tmp_aux)
                             os.environ["NEWCLID_TIER2_AUX_TOP_K"] = str(aux_k)
-                            os.environ["NEWCLID_TIER2_AUX_BRANCH_SECONDS"] = str(aux_sec)
+                            os.environ["NEWCLID_TIER2_AUX_BRANCH_SECONDS"] = str(
+                                aux_sec
+                            )
                         else:
                             os.environ.pop("NEWCLID_TIER2_AUX_RULES", None)
                         if use_bank:
@@ -341,7 +333,9 @@ def main():
                                 tmp_tmp.write_bytes(raw_bytes)
                                 tmp_tmp.replace(tmp_bank)
                             os.environ["NEWCLID_SYMBOLIC_RULE_BANK"] = str(tmp_bank)
-                            os.environ["NEWCLID_SYMBOLIC_RULE_BANK_SHA256"] = bank_digest
+                            os.environ["NEWCLID_SYMBOLIC_RULE_BANK_SHA256"] = (
+                                bank_digest
+                            )
                             preload_mods.append("newclid.evaluation.symbolic_rule_bank")
                         multiprocessing.set_forkserver_preload(preload_mods)
                         cache = (cache_key, Workers(tpw))
@@ -430,7 +424,7 @@ def main():
                     records.extend(chunk_res)
             else:
                 with (
-                    closing(Workers(args.tasks_per_worker)) as workers,
+                    closing(Workers(tasks_per_worker)) as workers,
                     concurrent.futures.ThreadPoolExecutor(
                         max_workers=args.workers
                     ) as pool,

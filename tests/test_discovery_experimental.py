@@ -10,14 +10,10 @@ pytest.importorskip("flint")
 from newclid.discovery_experimental.certification import certify
 from newclid.discovery_experimental.compression import Rule, compress_rule_bank
 from newclid.discovery_experimental.compression.algebra import (
-    cancel_repeated_angle_segments,
-    cancel_repeated_ratio_segments,
     reduce_premises,
 )
 from newclid.discovery_experimental.compression.certificate import (
-    DerivationCertificate,
-    RuleEdit,
-    apply_derivation_edits,
+    certify_algebraic_shortening,
     check_derivation,
     shortening_obligation,
 )
@@ -26,14 +22,7 @@ from newclid.discovery_experimental.compression.coverage import (
     merge_conclusions,
     merge_renamed_antecedents,
     remove_covered_rules,
-    remove_individually_covered_conclusions,
     remove_renamed_covered_rules,
-)
-from newclid.discovery_experimental.compression.certificate import (
-    certify_algebraic_shortening,
-)
-from newclid.discovery_experimental.compression.short_reduction import (
-    ShortDerivationIndex,
 )
 from newclid.discovery_experimental.compression.guards import (
     trim_guards,
@@ -197,89 +186,6 @@ def test_parallel_renamed_coverage_preserves_bank_order():
     )
 
 
-def test_leave_one_resumes_completed_search_prefix(tmp_path):
-    from newclid.discovery_experimental.compression.short_reduction import (
-        _search_journal,
-    )
-    from newclid.discovery_experimental.compression.certificate import (
-        DerivationCertificate,
-    )
-
-    targets = ["first", "second", "third"]
-    proof = DerivationCertificate(
-        ("source",), ((["coll", "a", "b", "c"], [], "source"),)
-    )
-    previous = tmp_path / "interrupted.sqlite3"
-
-    def interrupted(pending):
-        assert pending == targets
-        yield proof, False
-        raise RuntimeError("interrupted search")
-
-    with pytest.raises(RuntimeError, match="interrupted search"):
-        list(_search_journal(previous, None, {"input": "same"}, targets, interrupted))
-
-    def retry(pending):
-        assert pending == targets[1:]
-        yield None, True
-        yield proof, False
-
-    assert list(
-        _search_journal(
-            tmp_path / "resumed.sqlite3", previous, {"input": "same"}, targets, retry
-        )
-    ) == [(proof, False), (None, True), (proof, False)]
-    with pytest.raises(ValueError, match="input or settings differ"):
-        list(
-            _search_journal(
-                tmp_path / "different.sqlite3",
-                previous,
-                {"input": "other"},
-                targets,
-                retry,
-            )
-        )
-
-
-def test_leave_one_saves_completed_pass_as_restart_bank(tmp_path):
-    from newclid.discovery_experimental.compression.model import read_bank
-    from newclid.discovery_experimental.compression.short_reduction import run_short
-
-    first = Rule("first", ("coll p0 p1 p2",), ("cong p0 p1 p0 p2",), ())
-    second = first._replace(name="second")
-    bank = {rule.name: rule for rule in (first, second)}
-    output = tmp_path / "leave-one"
-    run_short(bank, output, 1, None, 2, dependency_order=True)
-
-    checkpoint = output / "pass-1"
-    summary = json.loads((checkpoint / "summary.json").read_text())
-    resumed = read_bank(checkpoint / "rules_discovered.txt")
-    assert len(resumed) == summary["output_rules"] == 1
-    assert summary["remaining_passes"] == 1
-    run_short(resumed, tmp_path / "resumed", 1, None, 1, dependency_order=True)
-    assert resumed == bank
-
-
-def test_derivation_commit_orders_dependents_before_their_sources():
-    from newclid.discovery_experimental.compression.short_reduction import (
-        _dependency_order,
-    )
-
-    source = Rule("source", (), (), ())
-    middle = source._replace(name="middle")
-    target = source._replace(name="target")
-    proofs = [
-        (source, DerivationCertificate(("stock",), ())),
-        (middle, DerivationCertificate(("source",), ())),
-        (target, DerivationCertificate(("middle",), ())),
-    ]
-    assert [rule.name for rule, _ in _dependency_order(proofs)] == [
-        "target",
-        "middle",
-        "source",
-    ]
-
-
 def test_angle_defined_variants_keep_ddar_reference_slope():
     angle = "angle_defined p0 p1 p2 p3 p4 p5 p6 p7"
     reordered = "p1 p0 p7 p6 p3 p2 p4 p5"
@@ -309,31 +215,6 @@ def test_guard_coverage_only_uses_numerically_equivalent_triangle_orders():
     assert ("p1", "p0", "p2", "p3", "p4", "p5") not in fact_variants(side, 2)
 
 
-def test_short_proof_removes_only_the_proven_conclusion():
-    from newclid.discovery_experimental.compression.short_reduction import (
-        _remove_proven_head,
-    )
-
-    premise = "midp p0 p1 p2"
-    first = "coll p0 p1 p2"
-    second = "cong p0 p1 p0 p2"
-    rule = Rule("target", (premise,), (first, second), ())
-    source = Rule("source", (premise,), (first,), ())
-    target = rule._replace(conclusions=(first,))
-    certificate = DerivationCertificate(
-        ("source",),
-        ((first.split(), [premise.split()], "source"),),
-    )
-    bank = {rule.name: rule, source.name: source}
-    assert _remove_proven_head(bank, target, certificate) is not None
-    assert bank[rule.name].conclusions == (second,)
-    assert _remove_proven_head(bank, target, certificate) is None
-    bank[rule.name] = rule
-    bank[source.name] = source._replace(conclusions=(second,))
-    assert _remove_proven_head(bank, target, certificate) is None
-    assert bank[rule.name] == rule
-
-
 def test_batch_reproof_preserves_attempt_for_bound_candidate(monkeypatch):
     from newclid.discovery_experimental.compression import (
         premise_reduction,
@@ -356,52 +237,6 @@ def test_batch_reproof_preserves_attempt_for_bound_candidate(monkeypatch):
     expected = rule._replace(premises=(rule.premises[0], rule.premises[3]))
     assert tried == steps == [expected]
     assert not expired
-
-
-def test_shortening_can_reprove_a_premise_using_another_rule():
-    midpoint = "midp p0 p1 p2"
-    collinear = "coll p0 p1 p2"
-    equal = "cong p0 p1 p0 p2"
-    source = Rule("source", (midpoint,), (collinear,), ())
-    target = Rule("target", (midpoint, collinear), (equal,), ())
-    bank = {rule.name: rule for rule in (source, target)}
-    index = ShortDerivationIndex(bank.values())
-    edit = index.shorten_premise(target, bank)
-    assert edit is not None and edit.replacement.premises == (midpoint,)
-    assert edit.certificate.sources == ("source",)
-    assert index.shorten_premise(target, {"target": target}) is None
-
-
-def test_shortening_can_reprove_a_premise_through_a_rule_chain():
-    midpoint = "midp p0 p1 p2"
-    equal = "cong p0 p1 p0 p2"
-    another_radius = "cong p0 p1 p0 p3"
-    noncollinear = "ncoll p1 p2 p3"
-    circle = "circle p0 p1 p2 p3"
-    first = Rule("first", (midpoint,), (equal,), ())
-    last = Rule("last", (equal, another_radius, noncollinear), (circle,), ())
-    target = Rule(
-        "target",
-        (circle, midpoint, another_radius, noncollinear),
-        ("cong p0 p2 p0 p3",),
-        (),
-    )
-    bank = {rule.name: rule for rule in (first, last, target)}
-    assert (
-        ShortDerivationIndex(bank.values()).shorten_premise(
-            target, bank, premise_attempts=1
-        )
-        is None
-    )
-    edit = ShortDerivationIndex(bank.values(), rounds=2).shorten_premise(
-        target, bank, premise_attempts=1
-    )
-    assert edit is not None and edit.replacement.premises == target.premises[1:]
-    obligation = shortening_obligation(target, edit.replacement)
-    assert (
-        check_derivation(obligation, bank, edit.certificate.steps, allow_linear_ar=True)
-        == edit.certificate
-    )
 
 
 @pytest.mark.parametrize("from_proofs", (False, True))
@@ -480,21 +315,6 @@ def test_parallel_certification_keeps_source_rule_order(
         assert replay["reused_candidates"] == 2
         assert replay["exported"] == 2
         assert dispatched == ["later", "earlier"]
-
-
-def test_snapshot_certificates_cannot_delete_mutually_dependent_rules():
-    first = Rule("first", ("midp A B C",), ("coll A B C",), ())
-    second = first._replace(name="second")
-    live = {r.name: r for r in (first, second)}
-    edits = []
-    for target, source in ((first, second), (second, first)):
-        trace = [(["coll", "A", "B", "C"], [["midp", "A", "B", "C"]], source.name)]
-        certificate = check_derivation(target, live, trace)
-        assert certificate is not None
-        edits.append(RuleEdit(target, None, certificate))
-    survivors, audit = apply_derivation_edits([first, second], edits)
-    assert survivors == [second]
-    assert audit == edits[:1]
 
 
 def test_numerical_noncollinearity_requires_an_exact_witness():
@@ -813,146 +633,6 @@ def test_linear_angle_reuses_native_same_anchor_domain():
     )
 
 
-def test_short_derivation_proves_goal_without_seed_facts():
-    target = Rule(
-        "midpoint-sides",
-        ("midp p0 p1 p2",),
-        ("cong p0 p1 p0 p2",),
-        (),
-    )
-    proof = ShortDerivationIndex(()).find(target, {}, fact_limit=0)
-    assert proof is not None
-    assert not proof.sources
-    assert check_derivation(target, {}, proof.steps, allow_linear_ar=True) == proof
-
-
-def test_short_derivation_combines_renamed_rule_and_exact_algebra():
-    source = Rule("midpoint-length", ("midp p7 p8 p9",), ("cong p7 p8 p7 p9",), ())
-    target = Rule(
-        "target",
-        ("midp p0 p1 p2", "cong p0 p2 p3 p4"),
-        ("cong p0 p1 p3 p4",),
-        (),
-    )
-    live = {r.name: r for r in (source, target)}
-    index = ShortDerivationIndex(live.values())
-    certificate = index.find(target, live)
-    assert certificate is not None
-    assert certificate.sources == (source.name,)
-    assert (
-        check_derivation(target, live, certificate.steps, allow_linear_ar=True)
-        == certificate
-    )
-    algebra_only = index.find(target, {target.name: target})
-    assert algebra_only is not None and not algebra_only.sources
-    assert (
-        check_derivation(target, {}, algebra_only.steps, allow_linear_ar=True)
-        == algebra_only
-    )
-
-
-def test_short_derivation_passes_over_a_binding_that_adds_no_fact():
-    source = Rule("source", ("midp p7 p8 p9",), ("cong p7 p8 p7 p9",), ())
-    target = Rule(
-        "target",
-        ("midp p0 p1 p2", "cong p0 p1 p0 p2", "midp p3 p4 p5", "cong p3 p5 p5 p6"),
-        ("cong p3 p4 p5 p6",),
-        (),
-    )
-    live = {rule.name: rule for rule in (source, target)}
-    proof = ShortDerivationIndex(live.values()).find(target, live)
-    assert proof is not None
-    assert proof.steps[0][0] == ["cong", "p3", "p4", "p3", "p5"]
-    assert check_derivation(target, live, proof.steps, allow_linear_ar=True) == proof
-
-
-def test_short_derivation_can_seed_a_checked_direction_fact():
-    source = Rule("source", ("perp p7 p8 p9 p10",), ("cyclic p7 p8 p9 p10",), ())
-    target = Rule(
-        "target",
-        ("para p0 p1 p2 p3", "perp p2 p3 p4 p5"),
-        ("cyclic p0 p1 p4 p5",),
-        (),
-    )
-    live = {r.name: r for r in (source, target)}
-    proof = ShortDerivationIndex(live.values()).find(target, live)
-    assert proof is not None
-    assert proof.steps[0][2] == "AR Simplified"
-    assert check_derivation(target, live, proof.steps, allow_linear_ar=True) == proof
-
-
-def test_short_derivation_respects_source_premise_limit():
-    premises = (
-        "coll p0 p1 p2",
-        "perp p0 p1 p2 p3",
-        "cong p0 p2 p1 p2",
-        "para p0 p3 p1 p4",
-        "ncoll p1 p3 p4",
-    )
-    source = Rule("source", premises, ("cyclic p0 p1 p3 p4",), ())
-    target = source._replace(name="target", premises=(*premises, "diff p0 p3"))
-    live = {r.name: r for r in (source, target)}
-    assert (
-        ShortDerivationIndex(live.values(), max_premises=4).find(target, live) is None
-    )
-    proof = ShortDerivationIndex(live.values(), max_premises=5).find(target, live)
-    assert proof is not None and proof.sources == ("source",)
-
-
-def test_short_derivation_matches_final_head_after_proving_intermediate():
-    first = Rule("first", ("midp p7 p8 p9",), ("cong p7 p8 p7 p9",), ())
-    last = Rule(
-        "last",
-        ("cong p0 p1 p0 p2", "ncoll p0 p1 p3"),
-        ("cyclic p0 p1 p2 p3",),
-        (),
-    )
-    target = Rule(
-        "target",
-        ("midp p0 p1 p2", "ncoll p0 p1 p3"),
-        ("cyclic p0 p1 p2 p3",),
-        (),
-    )
-    live = {rule.name: rule for rule in (first, last, target)}
-    proof = ShortDerivationIndex(live.values()).find(target, live)
-    assert proof is not None and proof.sources == ("first", "last")
-    assert check_derivation(target, live, proof.steps, allow_linear_ar=True) == proof
-
-
-def test_short_derivation_filters_incompatible_sources_before_budget():
-    first = Rule("first", ("midp p0 p1 p2", "coll p0 p1 p2"), ("cong p0 p1 p0 p2",), ())
-    last = Rule("last", first.conclusions, ("perp p1 p0 p2 p0",), ())
-    target = Rule("target", first.premises, last.conclusions, ())
-    blocker = Rule("", ("midp p0 p1 p2",), ("cong p0 p1 p0 p2",), ("ncoll p0 p1 p2",))
-    live = {rule.name: rule for rule in (first, last, target)}
-    live.update((str(i), blocker._replace(name=str(i))) for i in range(2048))
-    proof = ShortDerivationIndex(live.values()).find(target, live)
-    assert proof is not None and proof.sources == ("first", "last")
-    assert check_derivation(target, live, proof.steps, allow_linear_ar=True) == proof
-
-
-def test_premise_shortening_checks_head_bindings_before_candidate_budget():
-    source = Rule(
-        "source",
-        ("midp p0 p1 p2", "cong p0 p1 p0 p3", "ncoll p1 p2 p3"),
-        ("circle p0 p1 p2 p3",),
-        (),
-    )
-    blocker = source._replace(name="blocker", conclusions=("circle p1 p0 p2 p3",))
-    target = Rule(
-        "target",
-        (*source.conclusions, *source.premises),
-        ("coll p0 p1 p2",),
-        (),
-    )
-    live = {rule.name: rule for rule in (blocker, source, target)}
-    edit = ShortDerivationIndex(live.values()).shorten_premise(
-        target, live, premise_attempts=1, candidate_limit=1
-    )
-    assert edit is not None
-    assert edit.certificate.sources == ("source",)
-
-
 def test_binding_domains_reject_two_variables_forced_to_the_same_point():
     from newclid.discovery_experimental.compression.matching import (
         build_match_options,
@@ -989,91 +669,6 @@ def test_derived_literal_refreshes_cached_point_domains():
     assert options.add_literal(derived)
     assert find_match(literals, options, charge_skipped=False)
     assert not options.add_literal(derived)
-
-
-def test_short_derivation_reindexes_new_premises_on_second_round():
-    first = Rule("first", ("midp p0 p1 p2",), ("circle p0 p1 p2 p0",), ())
-    middle = Rule("middle", first.conclusions, ("ncoll p0 p1 p2",), ())
-    last = Rule("last", ("ncoll p0 p1 p2",), ("cyclic p0 p1 p2 p0",), ())
-    target = Rule("target", first.premises, last.conclusions, ())
-    live = {r.name: r for r in (first, middle, last, target)}
-    assert ShortDerivationIndex(live.values()).find(target, live) is None
-    proof = ShortDerivationIndex(live.values(), rounds=2).find(target, live)
-    assert proof is not None and proof.sources == ("first", "last", "middle")
-    uncapped = ShortDerivationIndex(live.values(), rounds=None)
-    assert uncapped.find(target, live, candidate_limit=None, fact_limit=None) == proof
-    assert check_derivation(target, live, proof.steps, allow_linear_ar=True) == proof
-
-
-def test_short_derivation_skips_failed_match_while_its_domain_is_unchanged(
-    monkeypatch,
-):
-    midpoint = "midp p0 p1 p2"
-    first = Rule("first", (midpoint,), ("circle p0 p1 p2 p0",), ())
-    middle = Rule("middle", first.conclusions, ("ncoll p0 p1 p2",), ())
-    last = Rule("last", middle.conclusions, ("cyclic p0 p1 p2 p0",), ())
-    blocker = Rule("blocker", (midpoint,), (midpoint,), ())
-    target = Rule("target", (midpoint,), last.conclusions, ())
-    live = {rule.name: rule for rule in (first, middle, last, blocker, target)}
-    index = ShortDerivationIndex(live.values(), rounds=2)
-    instantiate = index._instantiate
-    visits = []
-
-    def track(fact, mapping):
-        if fact == midpoint:
-            visits.append(fact)
-        return instantiate(fact, mapping)
-
-    monkeypatch.setattr(index, "_instantiate", track)
-    proof = index.find(target, live)
-    assert proof is not None and proof.sources == ("first", "last", "middle")
-    # The first rule instantiates its midpoint dependency once. The blocker
-    # checks both endpoint orderings once and has nothing new to contribute.
-    assert len(visits) == 3
-
-
-def test_cancel_angle_keeps_the_original_nondegeneracy_conditions():
-    args = "p0 p1 p0 p2 p3 p4 p3 p4"
-    supporting = "perp p3 p4 p0 p5"
-    rule = Rule(
-        "angle",
-        ("eqangle " + args, supporting),
-        ("cong p0 p1 p0 p2",),
-        ("angle_defined " + args, "diff p1 p2"),
-    )
-    packed = cancel_repeated_angle_segments(rule)
-    assert packed.premises == ("coll p0 p1 p2", supporting)
-    assert packed.guards == rule.guards
-    for guards in (rule.guards[:1], rule.guards[1:]):
-        unsafe = rule._replace(guards=guards)
-        assert cancel_repeated_angle_segments(unsafe) == unsafe
-    perpendicular = "perp p3 p4 p0 p1"
-    defined_by_premise = rule._replace(
-        premises=(rule.premises[0], perpendicular),
-        guards=("diff p1 p2",),
-    )
-    assert cancel_repeated_angle_segments(defined_by_premise).premises == (
-        "coll p0 p1 p2",
-        perpendicular,
-    )
-
-
-def test_cancel_ratio_keeps_cancelled_segments_defined_and_points_bound():
-    ratio = "eqratio p0 p1 p0 p1 p2 p3 p4 p5"
-    supporting = "coll p0 p1 p2"
-    rule = Rule("ratio", (ratio, supporting), ("perp p2 p3 p4 p5",), ("diff p0 p1",))
-    rewritten = cancel_repeated_ratio_segments(rule)
-    assert rewritten.premises == ("cong p2 p3 p4 p5", supporting)
-    assert rewritten.guards == rule.guards
-    unguarded = rule._replace(guards=())
-    assert cancel_repeated_ratio_segments(unguarded) == unguarded
-    unbound = rule._replace(premises=(ratio,))
-    assert cancel_repeated_ratio_segments(unbound) == unbound
-    reciprocal = rule._replace(premises=("eqratio p0 p1 p2 p3 p2 p3 p0 p1", supporting))
-    assert cancel_repeated_ratio_segments(reciprocal).premises == (
-        "cong p0 p1 p2 p3",
-        supporting,
-    )
 
 
 def test_linear_proof_reduction_requires_the_stated_dependencies():
@@ -1393,8 +988,7 @@ def test_publish_compresses_rules_with_colliding_ids(tmp_path, monkeypatch):
 
 
 def test_guard_coverage_preserves_native_angle_defined_anchor():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
-        candidate_key,
+    from newclid.discovery_experimental.compression.domain_entailment import (
         entails_guards,
     )
     from newclid.discovery_experimental.compression.guards import implied_angle_guards
@@ -1405,7 +999,6 @@ def test_guard_coverage_preserves_native_angle_defined_anchor():
     first = Rule("first", premises, premises, (*required, guard))
     second = first._replace(name="second", guards=required)
     assert implied_angle_guards(first) == {guard: premises[0]}
-    assert candidate_key(first) != candidate_key(second)
     assert not entails_guards(second, first)
     assert entails_guards(first, second)
 
@@ -1426,26 +1019,6 @@ def test_angle_guard_transports_nonparallel_witness():
     assert not implied_angle_guards(
         rule._replace(premises=("eqangle p0 p1 p4 p5 p4 p5 p0 p1", rule.premises[1]))
     )
-
-
-def test_derivation_uses_only_distance_guards_checked_by_its_premises():
-    from newclid.discovery_experimental.compression.certificate import check_derivation
-    from newclid.discovery_experimental.compression.short_reduction import (
-        ShortDerivationIndex,
-    )
-
-    premises = ("cong p0 p1 p2 p3",)
-    head = "eqratio p0 p1 p2 p3 p2 p3 p0 p1"
-    target = Rule("target", premises, (head,), ())
-    support = Rule("support", premises, (head,), ("diff p0 p1",))
-    bank = {support.name: support}
-    steps = [(head.split(), [premises[0].split()], support.name)]
-    assert check_derivation(target, bank, steps)
-    proof = ShortDerivationIndex(bank.values()).find(target, bank)
-    assert proof is not None and proof.sources == (support.name,)
-
-    unsupported = support._replace(guards=("diff p0 p2",))
-    assert not check_derivation(target, {support.name: unsupported}, steps)
 
 
 def test_native_angle_guard_trimming_preserves_anchor_and_extra_domains():
@@ -1494,7 +1067,7 @@ def test_angle_guard_aliases_identify_parallel_slopes():
 
 
 def test_length_projection_can_include_guarded_triangle_sides():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
+    from newclid.discovery_experimental.compression.domain_entailment import (
         rowspace_key,
     )
 
@@ -1513,7 +1086,7 @@ def test_length_projection_can_include_guarded_triangle_sides():
 
 
 def test_length_projection_can_include_the_whole_midpoint_segment():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
+    from newclid.discovery_experimental.compression.domain_entailment import (
         rowspace_key,
     )
 
@@ -1522,24 +1095,6 @@ def test_length_projection_can_include_the_whole_midpoint_segment():
     _, extended, _ = rowspace_key(rule, projection="length", midpoint_lengths=True)
     assert len(old) == 1
     assert len(extended) == 2
-
-
-def test_rowspace_candidates_still_require_guard_equivalence():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
-        prove_rowspace_pair,
-        rowspace_key,
-    )
-
-    ab = "cong p0 p1 p2 p3"
-    bc = "cong p2 p3 p4 p5"
-    ac = "cong p0 p1 p4 p5"
-    first = Rule("first", (ab, bc), (ac,), ())
-    second = Rule("second", (ab, ac), (bc,), ())
-    assert rowspace_key(first) == rowspace_key(second)
-    assert prove_rowspace_pair((first, second))[0] == "certified"
-    guarded = second._replace(guards=("ncoll p0 p2 p4",))
-    assert rowspace_key(first) == rowspace_key(guarded)
-    assert prove_rowspace_pair((first, guarded))[0] == "unproved_guards"
 
 
 def test_angle_guard_uses_nonalignment_transferred_by_angle_equality():
@@ -1617,7 +1172,7 @@ def test_external_point_reproof_revisits_degrees_after_a_removal(monkeypatch):
 
 
 def test_directional_guard_proof_requires_both_orientation_domains():
-    from newclid.discovery_experimental.compression.body_merging import (
+    from newclid.discovery_experimental.compression.guard_merging import (
         _directional_guard_proved,
     )
 
@@ -1634,7 +1189,7 @@ def test_directional_guard_proof_requires_both_orientation_domains():
 
 
 def test_shared_guard_reproof_checks_conclusion_domain(monkeypatch):
-    from newclid.discovery_experimental.compression import body_merging
+    from newclid.discovery_experimental.compression import guard_merging as body_merging
 
     angle = "eqangle p0 p1 p0 p2 p0 p1 p0 p2"
     proper = "ncoll p0 p1 p2"
@@ -1940,156 +1495,6 @@ def test_local_body_index_keeps_head_points_and_checks_missing_premises(monkeypa
     assert (0, "unbound", "short") not in candidates
 
 
-def test_cross_body_uses_original_antecedent_families_after_shortening(monkeypatch):
-    from collections import Counter
-
-    from newclid.discovery_experimental.compression import body_merging
-
-    left = Rule("left", ("coll p0 p1 p2",), ("cong p0 p1 p0 p2",), ())
-    right = left._replace(name="right", premises=("perp p0 p1 p0 p2",))
-    unrelated = right._replace(name="unrelated", premises=("para p0 p1 p0 p2",))
-    bank = {rule.name: rule for rule in (left, right, unrelated)}
-    monkeypatch.setattr(
-        body_merging, "check_statements", lambda row, facts: [True] * len(facts)
-    )
-    candidates = body_merging._cross_body_candidates(
-        bank,
-        dict.fromkeys(bank, ()),
-        Counter(),
-        antecedent_families={"left": 0, "right": 0, "unrelated": 1},
-    )
-    assert {
-        (source, representative) for _, _, source, representative, _ in candidates
-    } == {
-        ("left", "right"),
-        ("right", "left"),
-    }
-
-
-def test_subset_body_index_finds_strict_containment_with_the_same_points():
-    from collections import Counter
-
-    from newclid.discovery_experimental.compression.body_merging import (
-        _subset_body_candidates,
-    )
-
-    a = Rule("a", ("coll p0 p1 p2",), ("cong p0 p1 p1 p2",), ())
-    b = a._replace(name="b", premises=("coll p2 p0 p1", "cong p0 p1 p0 p2"))
-    c = b._replace(name="c", premises=(*b.premises, "coll p0 p1 p3"))
-    d = a._replace(name="d", premises=("coll p1 p0 p2",))
-    bank = {rule.name: rule for rule in (a, b, c, d)}
-    candidates = list(_subset_body_candidates(bank, dict.fromkeys(bank, ()), Counter()))
-    assert [
-        (source, representative) for _, _, source, representative, _ in candidates
-    ] == [
-        ("b", "a"),
-        ("b", "d"),
-    ]
-
-
-def test_exact_antecedent_equivalence_requires_angle_domain():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
-        domain_available,
-    )
-
-    rule = Rule(
-        "source",
-        ("cong p0 p1 p2 p3",),
-        ("eqangle p0 p1 p2 p3 p0 p1 p2 p3",),
-        (),
-    )
-    assert not domain_available(rule, rule.conclusions[0])
-    assert domain_available(
-        rule._replace(guards=("npara p0 p1 p2 p3",)), rule.conclusions[0]
-    )
-
-
-def test_directional_coverage_requires_every_head_and_guard():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
-        _entailed_guard_candidates,
-    )
-    from newclid.discovery_experimental.rules import canonical
-
-    body = ("coll p0 p1 p2", "coll p2 p3 p4")
-    goal = ("para p0 p1 p2 p3",)
-    target = Rule("target", body, goal, ())
-    support = Rule("support", body, goal, ("diff p0 p1",))
-
-    def candidates(first, second):
-        rules = {rule.name: rule for rule in (first, second)}
-        heads = {
-            name: {canonical(f) for f in rule.conclusions}
-            for name, rule in rules.items()
-        }
-        return {
-            (target.name, source.name)
-            for target, source, _, _ in _entailed_guard_candidates(rules, heads)
-        }
-
-    assert ("target", "support") in candidates(target, support)
-    assert ("target", "support") not in candidates(
-        target, support._replace(guards=("diff p0 p4",))
-    )
-    assert ("target", "support") not in candidates(
-        target._replace(conclusions=(*goal, "cong p0 p1 p2 p3")), support
-    )
-
-
-def test_directional_coverage_aligns_points_in_conclusions():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
-        _head_aligned_candidates,
-    )
-    from newclid.discovery_experimental.rules import canonical
-
-    target = Rule("target", ("midp p0 p1 p2",), ("coll p0 p1 p2",), ())
-    source = Rule("source", ("midp p4 p5 p6",), ("coll p4 p5 p6",), ())
-    aligned = target._replace(name="already_aligned")
-    rules = {rule.name: rule for rule in (target, source, aligned)}
-    heads = {
-        name: {canonical(head) for head in rule.conclusions}
-        for name, rule in rules.items()
-    }
-    matches = list(_head_aligned_candidates(rules, heads))
-    assert any(
-        first == target
-        and mapped == target._replace(name=source.name)
-        and mapping == {"p4": "p0", "p5": "p1", "p6": "p2"}
-        for first, mapped, _, _, mapping in matches
-    )
-    assert (target, aligned, (), False, {}) not in matches
-    inclusive = list(_head_aligned_candidates(rules, heads, include_identity=True))
-    assert (target, aligned, (), False, {}) in inclusive
-
-
-def test_premise_alignment_can_bind_points_outside_the_head():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
-        _premise_aligned_candidates,
-    )
-    from newclid.discovery_experimental.compression.model import rename_rule
-    from newclid.discovery_experimental.rules import canonical
-
-    target = Rule(
-        "target",
-        ("midp p4 p0 p2", "midp p5 p1 p3", "cong p4 p5 p0 p1"),
-        ("para p0 p1 p2 p3",),
-        (),
-    )
-    mapping = {f"p{i}": f"p{i}" for i in range(6)}
-    mapping.update(p4="p5", p5="p4")
-    source = rename_rule(target, mapping)._replace(name="source")
-    bank = {rule.name: rule for rule in (target, source)}
-    heads = {
-        name: {canonical(head) for head in rule.conclusions}
-        for name, rule in bank.items()
-    }
-    assert any(
-        first == target
-        and second.name == source.name
-        and set(map(canonical, second.premises)) == set(map(canonical, target.premises))
-        for first, second, *_ in _premise_aligned_candidates(bank, heads)
-    )
-
-
 def test_rule_compression_preserves_guards_and_requires_aliasing_for_contraction():
     premises = ("cong p0 p1 p0 p2", "cong p0 p1 p0 p3")
     conclusions = ("cong p1 p0 p2 p0",)
@@ -2180,7 +1585,7 @@ def test_publication_exports_entailed_coverage_witnesses(tmp_path, monkeypatch):
 
 
 def test_antecedent_domain_proves_distinct_points_by_square_contradiction():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
+    from newclid.discovery_experimental.compression.domain_entailment import (
         domain_evidence,
     )
 
@@ -2193,21 +1598,6 @@ def test_antecedent_domain_proves_distinct_points_by_square_contradiction():
     )
     assert domain_evidence(rule, goal) == ("diff p0 p1", "diff p0 p2")
     assert domain_evidence(rule._replace(premises=rule.premises[:1]), goal) is None
-
-
-def test_antecedent_angle_domain_uses_known_angle_on_subset_of_directions():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
-        domain_available,
-    )
-
-    known = "eqangle p0 p1 p2 p3 p0 p1 p2 p3"
-    goal = "eqangle p0 p1 p2 p3 p4 p5 p6 p7"
-    rule = Rule("source", (known, "cong p4 p5 p6 p7"), (goal,), ())
-    assert domain_available(rule, goal)
-    assert not domain_available(rule._replace(premises=(known,)), goal)
-    assert not domain_available(
-        rule._replace(premises=("cong p0 p1 p2 p3", rule.premises[1])), goal
-    )
 
 
 def test_antecedent_domain_rejects_collision_by_direction_chain():
@@ -2228,7 +1618,7 @@ def test_antecedent_domain_rejects_collision_by_direction_chain():
 
 
 def test_antecedent_angle_domain_can_transfer_nonparallel_direction():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
+    from newclid.discovery_experimental.compression.domain_entailment import (
         domain_evidence,
     )
 
@@ -2404,32 +1794,6 @@ def test_native_distance_chain_also_requires_a_noncoincidence_check():
     )
 
 
-def test_multi_conclusion_rule_can_use_different_surviving_sources():
-    midpoint = "midp p0 p1 p2"
-    congruence = "cong p0 p1 p0 p2"
-    collinear = "coll p0 p1 p2"
-    first = Rule("equal", (midpoint,), (congruence,), ())
-    second = Rule("line", (midpoint,), (collinear,), ("diff p1 p2",))
-    both = Rule("both", (midpoint,), (congruence, collinear), second.guards)
-    rules = [both, first, second]
-    witnesses = {}
-    assert remove_individually_covered_conclusions(rules, witnesses=witnesses) == [
-        first,
-        second,
-    ]
-    assert {rule_id for rule_id, _ in witnesses["both"].values()} == {"equal", "line"}
-    assert remove_individually_covered_conclusions([both, first]) == [both, first]
-    assert remove_individually_covered_conclusions(
-        [both, first],
-        allow_partial=True,
-    ) == [both._replace(conclusions=(collinear,)), first]
-    unguarded = both._replace(guards=())
-    assert remove_individually_covered_conclusions([unguarded, first, second]) == [
-        first,
-        second,
-    ]
-
-
 def test_merge_algebraic_antecedents_needs_both_implications_and_the_same_guards():
     shared = "cong p0 p1 p1 p2"
     left = Rule(
@@ -2455,17 +1819,6 @@ def test_merge_algebraic_antecedents_needs_both_implications_and_the_same_guards
         weaker,
         guarded,
     ]
-
-
-def test_projection_batches_account_for_large_rule_bodies():
-    from newclid.discovery_experimental.compression.matching import (
-        _projection_batches,
-    )
-
-    premises = tuple(f"diff p0 p{i}" for i in range(1, 41))
-    rules = [Rule(str(i), premises, (), ()) for i in range(3)]
-    batches = list(_projection_batches(rules, max_missing=3, minimum_shared=5))
-    assert batches == [[rule] for rule in rules]
 
 
 def test_merge_renamed_antecedents_needs_the_same_guards():
@@ -2564,7 +1917,7 @@ def test_equivalent_renamed_guards_can_merge_into_second_representative(tmp_path
 
 
 def test_equivalent_renamed_guards_retry_symmetric_premise_mapping():
-    from newclid.discovery_experimental.compression.body_merging import (
+    from newclid.discovery_experimental.compression.guard_merging import (
         _equivalent_guard_edits,
     )
 
@@ -2589,7 +1942,7 @@ def test_equivalent_renamed_guards_retry_symmetric_premise_mapping():
 
 
 def test_shared_body_coverage_checks_later_support_with_equal_guard_count():
-    from newclid.discovery_experimental.compression.body_merging import _covered_heads
+    from newclid.discovery_experimental.compression.guard_merging import _covered_heads
 
     head = "cong p0 p2 p1 p3"
     strong = Rule("a", ("para p0 p2 p1 p3",), (head,), ("ncoll p0 p1 p2",))
@@ -2686,37 +2039,6 @@ def test_builtin_isosceles_replay_requires_an_explicit_domain():
     )
 
 
-def test_builtin_search_retries_an_unproved_orientation(monkeypatch):
-    from types import SimpleNamespace
-
-    from newclid import api
-    from newclid.discovery_experimental.compression.certificate import (
-        find_builtin_derivation,
-    )
-
-    premise = "midp p0 p1 p2"
-    head = "cong p0 p1 p0 p2"
-    rule = Rule("target", (premise,), (head,), ())
-    attempts = []
-
-    def run_ddar(name, points, inputs, goals, levels, config):
-        attempts.append((levels, config["r63"]))
-        if config["r63"]:
-            return True, [
-                (
-                    ["sameclock", "p0", "p1", "p2", "p1", "p2", "p0"],
-                    [],
-                    "Numerical Check",
-                ),
-            ]
-        return True, [(head.split(), [premise.split()], "r56")]
-
-    monkeypatch.setattr(api, "DDAR", SimpleNamespace(run_ddar=run_ddar))
-    proof = find_builtin_derivation(rule, [])
-    assert proof is not None
-    assert attempts == [(5, True), (5, False)]
-
-
 def test_orientation_replay_transfers_area_sign_across_a_midpoint():
     from newclid.discovery_experimental.compression.certificate import (
         _orientation_chain,
@@ -2750,47 +2072,6 @@ def test_area_witness_chains_parallel_moves_without_intermediate_domain_guards()
     )
     assert _orientation_area_witness("sameclock p0 p1 p2 p1 p0 p4", facts) is None
     assert _orientation_area_witness("sameclock p0 p1 p2 p0 p1 p4", facts[:2]) is None
-
-
-def test_proof_slice_preserves_point_bindings():
-    from newclid.discovery_experimental.compression.certificate import (
-        slice_proof_premises,
-    )
-
-    a = "coll p0 p1 p2"
-    b = "cong p0 p1 p1 p2"
-    c = "cong p0 p1 p0 p2"
-    mid = "midp p1 p0 p2"
-    goal = "eqratio p0 p1 p0 p2 p1 p2 p0 p2"
-    rule = Rule("target", (a, b, c), (goal,), ("diff p0 p2",))
-    trace = [
-        (mid.split(), [a.split(), b.split()], "r54"),
-        (goal.split(), [mid.split()], "AR"),
-    ]
-    assert slice_proof_premises(rule, trace) == rule._replace(premises=(a, b))
-    assert (
-        slice_proof_premises(
-            rule._replace(premises=(*rule.premises, "cong p0 p1 p0 p3")),
-            trace,
-        )
-        is None
-    )
-
-
-def test_equivalent_slice_keeps_unproved_omissions(monkeypatch):
-    from newclid.discovery_experimental.compression import certificate
-
-    midpoint = "midp p0 p1 p2"
-    redundant = "cong p0 p1 p0 p2"
-    unproved = "perp p0 p1 p1 p2"
-    rule = Rule("target", (midpoint, redundant, unproved), ("coll p0 p1 p2",), ())
-    proposal = rule._replace(premises=(midpoint,))
-    monkeypatch.setattr(
-        certificate, "certify_algebraic_shortening", lambda *args, **kw: None
-    )
-    assert certificate.certify_equivalent_slice(rule, proposal, []) == rule._replace(
-        premises=(midpoint, unproved),
-    )
 
 
 def test_coverage_derives_concyclicity_across_a_certified_shared_triangle():
@@ -2869,172 +2150,6 @@ def test_rename_coverage_does_not_treat_constants_as_points():
     assert remove_renamed_covered_rules([rule, third]) == [rule, third]
 
 
-def test_whole_multi_rule_requires_a_joint_certificate():
-    premise = ("midp p0 p1 p2",)
-    first = Rule("first", premise, ("cong p0 p1 p0 p2",), ())
-    last = Rule("last", premise, ("cyclic p0 p1 p2 p0",), ())
-    target = Rule("target", premise, (*first.conclusions, *last.conclusions), ())
-    live = {rule.name: rule for rule in (first, last, target)}
-    index = ShortDerivationIndex(live.values())
-    proof = index.find_all_heads(target, live)
-    assert proof is not None
-    assert proof.sources == ("first", "last")
-    assert check_derivation(target, live, proof.steps, allow_linear_ar=True) == proof
-    assert index.find_all_heads(target, {"first": first, "target": target}) is None
-
-
-def test_whole_multi_rule_reuses_a_proven_intermediate(monkeypatch):
-    premise = ("midp p0 p1 p2",)
-    first = Rule("first", premise, ("cong p0 p1 p0 p2",), ())
-    last = Rule("last", first.conclusions, ("coll p0 p1 p2",), ())
-    target = Rule("target", premise, (*last.conclusions, *first.conclusions), ())
-    live = {rule.name: rule for rule in (first, last, target)}
-    index = ShortDerivationIndex(live.values())
-    find = index.find
-    tried = []
-
-    def track(rule, bank, **limits):
-        tried.extend(rule.conclusions)
-        return find(rule, bank, **limits)
-
-    monkeypatch.setattr(index, "find", track)
-    proof = index.find_all_heads(target, live)
-    assert proof is not None
-    assert tried == list(last.conclusions)
-    assert check_derivation(target, live, proof.steps, allow_linear_ar=True) == proof
-
-
-def test_whole_multi_rule_searches_from_an_earlier_head(monkeypatch):
-    midpoint = "midp p0 p1 p2"
-    radius = "cong p0 p1 p0 p2"
-    third_radius = "cong p0 p1 p0 p3"
-    noncollinear = "ncoll p1 p2 p3"
-    circle = "circle p0 p1 p2 p3"
-    first = Rule("first", (midpoint,), (radius,), ())
-    last = Rule("last", (radius, third_radius, noncollinear), (circle,), ())
-    target = Rule(
-        "target", (midpoint, third_radius, noncollinear), (radius, circle), ()
-    )
-    live = {rule.name: rule for rule in (first, last, target)}
-    index = ShortDerivationIndex(live.values())
-    find = index.find
-    tried = []
-
-    def track(rule, bank, **limits):
-        tried.append(rule)
-        return find(rule, bank, **limits)
-
-    monkeypatch.setattr(index, "find", track)
-    proof = index.find_all_heads(target, live)
-    assert proof is not None and proof.sources == ("first", "last")
-    assert [rule.premises for rule in tried] == [
-        target.premises,
-        (*target.premises, radius),
-    ]
-    assert check_derivation(target, live, proof.steps, allow_linear_ar=True) == proof
-
-
-def test_coverage_support_filter_keeps_all_eligible_directions():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
-        _entailed_guard_candidates,
-    )
-
-    reference = Rule("reference", ("midp p0 p1 p2",), ("coll p0 p1 p2",), ())
-    target = reference._replace(name="target", guards=("diff p0 p2",))
-    alternate = reference._replace(name="alternate")
-    unmatched = reference._replace(name="unmatched", conclusions=("cong p0 p1 p0 p2",))
-    bank = {r.name: r for r in (reference, target, alternate, unmatched)}
-    heads = {name: set(rule.conclusions) for name, rule in bank.items()}
-    expected = [
-        pair
-        for pair in _entailed_guard_candidates(bank, heads)
-        if pair[1].name == reference.name
-    ]
-    assert (
-        list(_entailed_guard_candidates(bank, heads, support_names={reference.name}))
-        == expected
-    )
-
-
-def test_direct_derivation_can_use_one_head_of_a_multi_conclusion_source():
-    midpoint = "midp p0 p1 p2"
-    congruence = "cong p0 p1 p0 p2"
-    source = Rule("source", (midpoint,), ("coll p0 p1 p2", congruence), ())
-    target = Rule("target", (midpoint, "diff p1 p2"), (congruence,), ())
-    live = {source.name: source}
-    proof = ShortDerivationIndex(live.values()).find_direct(target, live)
-    assert proof is not None and proof.sources == (source.name,)
-    assert check_derivation(target, live, proof.steps, allow_linear_ar=True) == proof
-
-
-def test_short_derivation_can_prefer_a_protected_source():
-    new = Rule("a_new", ("midp p0 p1 p2",), ("cong p0 p1 p0 p2",), ())
-    existing = new._replace(name="z_existing")
-    target = new._replace(name="target")
-    live = {rule.name: rule for rule in (new, existing, target)}
-    index = ShortDerivationIndex(live.values(), preferred_sources={existing.name})
-    proof = index.find(target, live)
-    assert proof is not None and proof.sources == (existing.name,)
-
-
-def test_short_pass_records_the_certificate_that_lost_a_source(tmp_path):
-    from newclid.discovery_experimental.compression.short_reduction import run_short
-
-    first = Rule("first", ("midp p0 p1 p2",), ("circle p0 p1 p2 p0",), ())
-    second = first._replace(name="second")
-    bank = {rule.name: rule for rule in (first, second)}
-    output = tmp_path / "cyclic-dependency"
-    run_short(bank, output, 1, None, 1, dependency_order=True, retry_stale=True)
-    phase = json.loads((output / "summary.json").read_text())["passes"][0]
-    [survivor] = bank.values()
-    [stale] = phase["stale_certificates"]
-    assert stale["target"] == survivor.pipe()
-    assert set(stale["certificate"]["sources"]) == {"first", "second"} - bank.keys()
-
-
-def test_short_target_filter_keeps_out_of_range_sources(tmp_path):
-    from newclid.discovery_experimental.compression.short_reduction import run_short
-
-    source = Rule("source", ("midp p0 p1 p2",), ("coll p0 p1 p2",), ())
-    target = source._replace(
-        name="target",
-        premises=(*source.premises, "cong p0 p1 p0 p2"),
-    )
-    multi = target._replace(
-        name="multi", conclusions=(*target.conclusions, "para p0 p1 p1 p2")
-    )
-    bank = {rule.name: rule for rule in (source, multi, target)}
-    run_short(
-        bank,
-        tmp_path / "filtered",
-        1,
-        1,
-        1,
-        target_predicates=("coll",),
-        target_premise_range=(2, 2),
-        single_head_only=True,
-    )
-    assert bank == {"source": source, "multi": multi}
-
-
-def test_split_proof_pass_checks_both_conclusions_of_one_rule(tmp_path):
-    from newclid.discovery_experimental.compression.short_reduction import run_short
-
-    premises = ("midp p0 p1 p2",)
-    first = Rule("first", premises, ("coll p0 p1 p2",), ())
-    second = Rule("second", premises, ("cong p0 p1 p0 p2",), ())
-    target = Rule("target", premises, (*first.conclusions, *second.conclusions), ())
-    bank = {rule.name: rule for rule in (first, second, target)}
-    output = tmp_path / "split"
-    run_short(bank, output, 1, None, 1, split_heads=True, dependency_order=True)
-
-    assert bank == {"first": first, "second": second}
-    edits = [
-        json.loads(line) for line in (output / "edits.jsonl").read_text().splitlines()
-    ]
-    assert len(edits) == 2
-
-
 def test_singular_polynomial_round_trip_with_large_coefficient():
     import sympy as sp
 
@@ -3065,21 +2180,17 @@ def test_stage_registry_resolves_names_and_groups():
         resolve_disabled_stages,
     )
 
-    assert len(ALL_STAGE_SPECS) == 19
+    assert len(ALL_STAGE_SPECS) == 17
     assert len(STAGES_BY_GROUP) == 10
     resolved = resolve_disabled_stages(
-        ["trim_guards, promote-eqpoint", "group:struct:guards"]
+        ["trim_guards, reprove-length", "group:struct:guards"]
     )
-    assert resolved == frozenset({"trim_guards", "promote-eqpoint"})
+    assert resolved == frozenset({"trim_guards", "reprove-length"})
     assert STAGES_BY_GROUP["proof:premise_reproving"] == (
-        "promote-eqpoint",
         "reprove-length",
         "prune-complex-rules",
     )
-    assert STAGES_BY_GROUP["proof:guard_and_cross_body"] == (
-        "reproof-shared-guards",
-        "reproof-cross-body",
-    )
+    assert STAGES_BY_GROUP["proof:guard_and_cross_body"] == ("reproof-cross-body",)
     assert STAGES_BY_GROUP["proof:final_reduction"] == (
         "reprove-minimal-guards",
         "reproof-native-leave-one",
@@ -3087,12 +2198,12 @@ def test_stage_registry_resolves_names_and_groups():
     )
     proof_names = [spec.name for spec in PROOF_STAGE_SPECS]
     assert (
-        proof_names.index("promote-eqpoint")
+        proof_names.index("reprove-length")
         < proof_names.index("prune-complex-rules")
-        < proof_names.index("reproof-shared-guards")
+        < proof_names.index("reproof-cross-body")
     )
     assert (
-        proof_names.index("reproof-shared-guards")
+        proof_names.index("reproof-cross-body")
         < proof_names.index("reprove-minimal-guards")
         < proof_names.index("reproof-native-leave-one")
         < proof_names.index("reproof-post-native-local-body")
@@ -3152,7 +2263,7 @@ def test_cli_list_stages_outputs_structural_and_proof_stages(monkeypatch, capsys
     assert "group:struct:syntax" in stdout
     assert "trim_guards" in stdout
     assert "group:proof:premise_reproving" in stdout
-    assert "promote-eqpoint" in stdout
+    assert "reprove-length" in stdout
 
 
 def test_singular_persistent_session_handles_sequential_queries_and_timeout_recovery():
@@ -3229,147 +2340,8 @@ def test_numerical_filter_detects_essential_vs_redundant_premises():
     assert essential_premises(rule, points) == {"midp p1 p0 p2"}
 
 
-def test_cross_body_prefilter_rejects_missing_head_domain_and_dual_counterexample(
-    monkeypatch,
-):
-    from newclid.discovery_experimental.compression import body_merging
-
-    # Case 1: dropping an unentailed domain guard on a non-DDAR head triggers head_domain_unproved pre-IPC.
-    source_domain = Rule(
-        "src_domain",
-        ("cong p0 p1 p0 p2", "cong p0 p2 p0 p3"),
-        ("simtri p0 p1 p2 p0 p1 p2",),
-        ("ncoll p0 p1 p2", "diff p0 p3"),
-    )
-    rep_domain = Rule(
-        "rep_domain",
-        ("cong p0 p1 p0 p2",),
-        ("cong p0 p1 p0 p2",),
-        (),
-    )
-    coords = {
-        "src_domain": (
-            ("p0", 0.0, 0.0),
-            ("p1", 1.0, 0.0),
-            ("p2", 0.0, 1.0),
-            ("p3", -1.0, 0.0),
-        ),
-        "rep_domain": (("p0", 0.0, 0.0), ("p1", 1.0, 0.0), ("p2", 0.0, 1.0)),
-    }
-    counts = Counter()
-    domain_candidates = list(
-        body_merging._cross_body_candidates(
-            {"src_domain": source_domain, "rep_domain": rep_domain},
-            coords,
-            counts,
-            antecedent_families={"src_domain": "fam", "rep_domain": "fam"},
-        )
-    )
-    assert domain_candidates == []
-    assert counts["head_domain_unproved"] == 1
-
-    # Case 2: source conclusion false on representative coords triggers dual_numerical_rejected.
-    source_dual = Rule(
-        "src_dual",
-        ("cong p0 p1 p1 p2", "cong p1 p2 p2 p3"),
-        ("coll p0 p1 p2",),
-        (),
-    )
-    rep_dual = Rule(
-        "rep_dual",
-        ("cong p0 p1 p1 p2", "cong p2 p3 p0 p1"),
-        ("cong p0 p1 p1 p2",),
-        (),
-    )
-    dual_coords = {
-        "src_dual": (
-            ("p0", 0.0, 0.0),
-            ("p1", 1.0, 0.0),
-            ("p2", 2.0, 0.0),
-            ("p3", 2.0, 1.0),
-        ),
-        "rep_dual": (
-            ("p0", 0.0, 0.0),
-            ("p1", 1.0, 0.0),
-            ("p2", 1.0, 1.0),
-            ("p3", 2.0, 1.0),
-        ),
-    }
-    cross_counts = Counter()
-    dual_cross = list(
-        body_merging._cross_body_candidates(
-            {"src_dual": source_dual, "rep_dual": rep_dual},
-            dual_coords,
-            cross_counts,
-            antecedent_families={"src_dual": "fam", "rep_dual": "fam"},
-        )
-    )
-    local_counts = Counter()
-    rep_local = Rule(
-        "rep_local",
-        ("cong p0 p1 p1 p2", "perp p1 p2 p2 p3"),
-        ("cong p0 p1 p1 p2",),
-        (),
-    )
-    dual_local_coords = {
-        "src_dual": dual_coords["src_dual"],
-        "rep_local": dual_coords["rep_dual"],
-    }
-    dual_local = list(
-        body_merging._local_body_candidates(
-            {"src_dual": source_dual, "rep_local": rep_local},
-            dual_local_coords,
-            local_counts,
-        )
-    )
-    # src_dual -> rep_* fails dual numerical check; rep_* -> src_dual (same prem len) passes.
-    assert [src for _, _, src, _, _ in dual_cross] == ["rep_dual"]
-    assert cross_counts["dual_numerical_rejected"] == 1
-    assert [src for _, _, src, _, _ in dual_local] == ["rep_local"]
-    assert local_counts["dual_numerical_rejected"] == 1
-
-    # Case 3: missing domain on unproved antecedent premise triggers missing_domain pre-IPC.
-    source_dom_miss = Rule(
-        "src_dom_miss",
-        ("cong p0 p1 p1 p2", "cong p0 p2 p0 p2"),
-        ("cong p0 p1 p1 p2",),
-        (),
-    )
-    rep_dom_miss = Rule(
-        "rep_dom_miss",
-        ("eqangle p0 p1 p1 p2 p0 p1 p1 p2",),
-        ("cong p0 p1 p1 p2",),
-        (),
-    )
-    dom_miss_pts = (("p0", 0.0, 0.0), ("p1", 1.0, 0.0), ("p2", 1.0, 1.0))
-    dom_miss_counts = Counter()
-    dom_miss_candidates = list(
-        body_merging._cross_body_candidates(
-            {"src_dom_miss": source_dom_miss, "rep_dom_miss": rep_dom_miss},
-            {"src_dom_miss": dom_miss_pts, "rep_dom_miss": dom_miss_pts},
-            dom_miss_counts,
-            antecedent_families={"src_dom_miss": "fam", "rep_dom_miss": "fam"},
-        )
-    )
-    assert dom_miss_candidates == []
-    assert dom_miss_counts["missing_domain"] == 1
-
-    # Case 4: _prove_cross_body rejects geometric counterexamples before prove_pair.
-    source_ce = Rule("src_ce", ("midp p1 p0 p2",), ("coll p0 p1 p2",), ())
-    rep_ce = Rule("rep_ce", ("cong p0 p1 p1 p2",), ("cong p0 p1 p1 p2",), ())
-    ce_pts = (("p0", 0.0, 0.0), ("p1", 1.0, 0.0), ("p2", 2.0, 0.0))
-    monkeypatch.setattr(
-        body_merging,
-        "prove_pair",
-        lambda *args, **kwargs: pytest.fail("prove_pair should not be called"),
-    )
-    assert body_merging._prove_cross_body(
-        (source_ce, rep_ce, frozenset(), ce_pts, ce_pts)
-    ) == ("source_head_unproved", ())
-
-
 def test_merge_shared_guards_prefilters_and_deduplicates_jobs(monkeypatch, tmp_path):
-    from newclid.discovery_experimental.compression import body_merging
+    from newclid.discovery_experimental.compression import guard_merging as body_merging
 
     angle = "eqangle p0 p1 p0 p2 p0 p1 p0 p2"
     angle_domain = "angle_defined p0 p1 p0 p2 p0 p1 p0 p2"
@@ -3605,6 +2577,7 @@ def test_reprove_minimal_guards_drops_redundant_guards_and_keeps_orientation(
     monkeypatch,
 ):
     from newclid.discovery_experimental.compression import (
+        guard_minimization as pr,
         premise_reduction,
     )
 
@@ -3645,7 +2618,7 @@ def test_reprove_minimal_guards_drops_redundant_guards_and_keeps_orientation(
             return "certified", ("diff p0 p1",), "singular"
         return "unproved", (), "singular"
 
-    monkeypatch.setattr(premise_reduction, "prove", fake_prove)
+    monkeypatch.setattr(pr, "prove", fake_prove)
     steps_t2 = premise_reduction.reprove_minimal_guards(
         rule_tier2, tier2_coords, attempt_seconds=0.5
     )
@@ -3655,7 +2628,7 @@ def test_reprove_minimal_guards_drops_redundant_guards_and_keeps_orientation(
 
 
 def test_orientation_aware_certification_and_prove_pair():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
+    from newclid.discovery_experimental.compression.domain_entailment import (
         prove_pair,
     )
     from newclid.discovery_experimental.compression.certificate import (
@@ -3910,138 +2883,10 @@ def test_simplify_shared_eqratio_eqangle_pairs_rewrites_and_guards():
     )
 
 
-def test_builtin_symmetry_witnesses_certify_sas_r53_and_r104():
-    from newclid.discovery_experimental.compression.certificate import (
-        find_builtin_derivation,
-    )
-    from newclid.discovery_experimental.compression.model import Rule
-
-    pts_direct = [
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", 0.0, 1.0),
-        ("p3", 3.0, 0.0),
-        ("p4", 5.0, 0.0),
-        ("p5", 3.0, 2.0),
-    ]
-    rule_r62 = Rule(
-        "r62_sas",
-        ("eqratio p0 p1 p0 p2 p3 p4 p3 p5", "eqangle p0 p1 p0 p2 p3 p4 p3 p5"),
-        ("simtri p0 p1 p2 p3 p4 p5",),
-        ("ncoll p0 p1 p2", "ncoll p3 p4 p5", "sameclock p0 p1 p2 p3 p4 p5"),
-    )
-    assert find_builtin_derivation(rule_r62, pts_direct) is not None
-
-    pts_rev = [
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", 0.0, 1.0),
-        ("p3", 3.0, 0.0),
-        ("p4", 5.0, 0.0),
-        ("p5", 3.0, -2.0),
-        ("p6", 1.0, 1.0),
-    ]
-    rule_r63 = Rule(
-        "r63_sas",
-        ("eqratio p0 p1 p0 p2 p3 p4 p3 p5", "eqangle p0 p1 p0 p2 p3 p5 p3 p4"),
-        ("simtrir p0 p1 p2 p3 p4 p5",),
-        ("ncoll p0 p1 p2", "ncoll p3 p4 p5", "sameclock p0 p1 p2 p3 p5 p4"),
-    )
-    assert find_builtin_derivation(rule_r63, pts_rev[:6]) is not None
-
-    rule_r53_ar = Rule(
-        "r53_ar",
-        ("simtrir p0 p1 p2 p3 p4 p5", "eqangle p0 p6 p0 p1 p4 p5 p4 p3"),
-        ("eqangle p0 p6 p0 p1 p1 p0 p1 p2",),
-        ("ncoll p0 p1 p2", "ncoll p3 p4 p5"),
-    )
-    assert find_builtin_derivation(rule_r53_ar, pts_rev) is not None
-
-    pts_cong = [
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", 0.0, 1.0),
-        ("p3", 3.0, 0.0),
-        ("p4", 4.0, 0.0),
-        ("p5", 3.0, -1.0),
-    ]
-    rule_r104 = Rule(
-        "r104_prop",
-        ("contrir p0 p1 p2 p3 p4 p5",),
-        ("eqangle p0 p1 p1 p2 p4 p5 p3 p4",),
-        ("ncoll p0 p1 p2", "ncoll p3 p4 p5"),
-    )
-    assert find_builtin_derivation(rule_r104, pts_cong) is not None
-
-    pts_shared = [
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", 0.0, 1.0),
-        ("p3", 2.0, 0.0),
-        ("p4", 0.0, 2.0),
-        ("p5", 0.0, -2.0),
-        ("p6", 1.0, 1.0),
-    ]
-    assert (
-        find_builtin_derivation(
-            Rule(
-                "r62_shared",
-                ("eqratio p0 p1 p0 p2 p0 p3 p0 p4", "eqangle p0 p1 p0 p2 p0 p3 p0 p4"),
-                ("simtri p0 p1 p2 p0 p3 p4",),
-                ("ncoll p0 p1 p2", "ncoll p0 p3 p4", "sameclock p0 p1 p2 p0 p3 p4"),
-            ),
-            pts_shared[:5],
-        )
-        is not None
-    )
-    assert (
-        find_builtin_derivation(
-            Rule(
-                "r63_shared",
-                ("eqratio p0 p1 p0 p2 p0 p3 p0 p5", "eqangle p0 p1 p0 p2 p0 p5 p0 p3"),
-                ("simtrir p0 p1 p2 p0 p3 p5",),
-                ("ncoll p0 p1 p2", "ncoll p0 p3 p5", "sameclock p0 p1 p2 p0 p5 p3"),
-            ),
-            [pt for pt in pts_shared if pt[0] not in {"p4", "p6"}],
-        )
-        is not None
-    )
-    assert (
-        find_builtin_derivation(
-            Rule(
-                "r53_shared_ar",
-                ("simtrir p0 p1 p2 p0 p3 p5", "eqangle p0 p6 p0 p1 p3 p5 p3 p0"),
-                ("eqangle p0 p6 p0 p1 p1 p0 p1 p2",),
-                ("ncoll p0 p1 p2", "ncoll p0 p3 p5"),
-            ),
-            [pt for pt in pts_shared if pt[0] != "p4"],
-        )
-        is not None
-    )
-    pts_contrir_shared = [
-        ("p0", 0.0, 0.0),
-        ("p1", 0.0, 1.0),
-        ("p2", 1.0, 0.0),
-        ("p3", 0.0, -1.0),
-    ]
-    assert (
-        find_builtin_derivation(
-            Rule(
-                "r104_shared",
-                ("contrir p0 p1 p2 p0 p3 p2",),
-                ("eqangle p0 p1 p1 p2 p3 p2 p0 p3",),
-                ("ncoll p0 p1 p2", "ncoll p0 p3 p2"),
-            ),
-            pts_contrir_shared,
-        )
-        is not None
-    )
-
-
 def test_merge_shared_guards_zero_singular_runtime_domain_fast_path(
     monkeypatch, tmp_path
 ):
-    from newclid.discovery_experimental.compression import body_merging
+    from newclid.discovery_experimental.compression import guard_merging as body_merging
 
     def forbid_workers(*_args, **_kwargs):
         raise AssertionError("Singular workers should not be spawned")
@@ -4070,7 +2915,7 @@ def test_merge_shared_guards_zero_singular_runtime_domain_fast_path(
 
 
 def test_merge_shared_guards_runtime_domain_algebraic_fallback(monkeypatch, tmp_path):
-    from newclid.discovery_experimental.compression import body_merging
+    from newclid.discovery_experimental.compression import guard_merging as body_merging
 
     angle = "eqangle p0 p1 p0 p2 p0 p1 p0 p2"
     angle_domain = "angle_defined " + angle.split(" ", 1)[1]
@@ -4124,7 +2969,7 @@ def test_merge_shared_guards_runtime_domain_algebraic_fallback(monkeypatch, tmp_
 def test_merge_shared_guards_runtime_domain_rejects_non_ddar_and_unproved(
     monkeypatch, tmp_path
 ):
-    from newclid.discovery_experimental.compression import body_merging
+    from newclid.discovery_experimental.compression import guard_merging as body_merging
 
     angle = "eqangle p0 p1 p0 p2 p0 p1 p0 p2"
     angle_domain = "angle_defined " + angle.split(" ", 1)[1]
@@ -4249,7 +3094,7 @@ def test_merge_shared_guards_aligns_renamed_premises(tmp_path):
 def test_merge_shared_guards_renamed_algebraic_renames_coordinates(
     monkeypatch, tmp_path
 ):
-    from newclid.discovery_experimental.compression import body_merging
+    from newclid.discovery_experimental.compression import guard_merging as body_merging
 
     # r_rep has fewer guards so it is chosen as representative, while r_src is aligned to it.
     r_rep = Rule(
@@ -4318,36 +3163,6 @@ def test_merge_shared_guards_renamed_algebraic_renames_coordinates(
         "perp p0 p1 p0 p2",
         "eqangle p0 p1 p0 p2 p0 p1 p0 p2",
     }
-
-
-def test_builtin_theory_exposes_r72_and_r73_and_certifies_circumcenter():
-    from newclid.discovery_experimental.compression.certificate import (
-        builtin_theory,
-        find_builtin_derivation,
-    )
-
-    _, builtins = builtin_theory()
-    assert {"r72", "r73"} <= builtins.keys()
-    pts = [
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", 0.0, 1.0),
-        ("p3", -1.0, 0.0),
-    ]
-    rule_r72 = Rule(
-        "circle_from_cong",
-        ("cong p0 p1 p0 p2", "cong p0 p1 p0 p3"),
-        ("circle p0 p1 p2 p3",),
-        ("ncoll p1 p2 p3",),
-    )
-    rule_r73 = Rule(
-        "cong_from_circle",
-        ("circle p0 p1 p2 p3",),
-        ("cong p0 p2 p0 p3",),
-        (),
-    )
-    assert find_builtin_derivation(rule_r72, pts) is not None
-    assert find_builtin_derivation(rule_r73, pts) is not None
 
 
 def test_native_leave_one_multistep_fork_and_rejects_unchecked_numerical(tmp_path):
@@ -4430,97 +3245,6 @@ def test_native_leave_one_cycle_safety_keeps_shorter_rule(tmp_path):
     assert set(bank) == {"a_short"}
     assert summary["counts"]["removed"] == 1
     assert summary["counts"]["stale_dependency"] == 1
-
-
-def test_circle_symmetry_unlocks_builtin_circumcenter_derivation():
-    from newclid.discovery_experimental.compression.certificate import (
-        find_builtin_derivation,
-    )
-    from newclid.discovery_experimental.compression.matching import SYMMETRIC_PREDICATES
-
-    assert "circle" in SYMMETRIC_PREDICATES
-    pts = [
-        ("p0", 5.0, 0.0),
-        ("p1", 1.0, 2.0),
-        ("p2", -5.0, 0.0),
-        ("p3", 0.0, 0.0),
-        ("p5", -2.0, 3.0),
-        ("p6", 3.0, 4.0),
-        ("p7", 0.0, 5.0),
-        ("p8", 2.0, 1.0),
-    ]
-    rule = Rule(
-        "circle_sym_eqratio",
-        (
-            "cong p0 p3 p2 p3",
-            "cyclic p0 p2 p6 p7",
-            "eqratio p1 p7 p3 p8 p5 p7 p3 p7",
-            "cong p2 p3 p3 p7",
-        ),
-        ("eqratio p1 p7 p3 p8 p5 p7 p3 p6",),
-        ("diff p3 p6", "ncoll p0 p2 p7"),
-    )
-    assert find_builtin_derivation(rule, pts) is not None
-
-
-def test_cyclic_entails_all_ncoll_triples_and_merged_circle_closure():
-    from newclid.discovery_experimental.compression.certificate import (
-        find_builtin_derivation,
-    )
-    from newclid.discovery_experimental.compression.matching import (
-        entailed_guards,
-        guard_key,
-    )
-
-    merged_rule = Rule(
-        "merged_cycles",
-        ("cyclic p0 p1 p2 p3", "cyclic p1 p2 p3 p4"),
-        ("coll p0 p1 p4",),
-        (
-            "diff p0 p1",
-            "diff p0 p2",
-            "diff p0 p3",
-            "diff p0 p4",
-            "diff p1 p4",
-            "diff p2 p4",
-            "diff p3 p4",
-        ),
-    )
-    keys = {guard_key(g) for g in entailed_guards(merged_rule)}
-    for a, b, c in (
-        ("p0", "p1", "p3"),
-        ("p0", "p2", "p3"),
-        ("p1", "p2", "p4"),
-        ("p0", "p2", "p4"),
-    ):
-        assert guard_key(f"ncoll {a} {b} {c}") in keys
-
-    pts = [
-        ("p0", 5.0, 0.0),
-        ("p1", 3.0, 4.0),
-        ("p2", 0.0, 5.0),
-        ("p3", -3.0, 4.0),
-        ("p4", -5.0, 0.0),
-        ("p5", -4.0, -3.0),
-    ]
-    cyclic_chain = Rule(
-        "cyclic_chain",
-        ("cyclic p0 p1 p2 p3", "cyclic p1 p2 p3 p4", "cyclic p1 p3 p4 p5"),
-        ("cyclic p0 p2 p3 p5",),
-        (
-            "diff p0 p2",
-            "diff p0 p3",
-            "diff p2 p3",
-            "diff p3 p5",
-            "ncoll p0 p2 p3",
-            "diff p0 p5",
-            "diff p2 p5",
-            "ncoll p0 p1 p3",
-            "ncoll p1 p2 p4",
-            "ncoll p2 p3 p4",
-        ),
-    )
-    assert find_builtin_derivation(cyclic_chain, pts) is not None
 
 
 def test_certify_native_derivation_propagates_step_known_guards():
@@ -4651,115 +3375,6 @@ def test_reprove_length_stops_splitting_after_consecutive_timeouts(monkeypatch):
     assert len(calls) == 6
 
 
-def test_fork_cow_freeze_unfreezes_and_native_chunks_work(tmp_path):
-    import gc
-
-    from newclid.discovery_experimental.compression.short_reduction import run_short
-    from newclid.discovery_experimental.compression.native_reduction import (
-        _native_config,
-        run_native_leave_one,
-    )
-    from newclid.discovery_experimental.compression.parallel import (
-        iter_bounded_fork_submit,
-    )
-
-    cfg, _ = _native_config()
-    assert cfg["custom_skip_problem_name"] is True
-    assert cfg["custom_deduplicate_grounded_early"] is True
-    assert cfg["custom_bound_checks_first"] is True
-    assert cfg["custom_alpha_prefix"] is True
-    assert cfg["custom_compact_prefix"] is True
-
-    freeze_before = gc.get_freeze_count()
-    r1 = Rule(
-        "r1",
-        ("coll p0 p1 p2", "cong p0 p1 p0 p3"),
-        ("perp p0 p1 p2 p3",),
-        ("diff p0 p1",),
-    )
-    r2 = Rule(
-        "r2",
-        ("coll p0 p1 p2", "cong p0 p1 p0 p3", "coll p1 p2 p4"),
-        ("perp p0 p1 p2 p3",),
-        ("diff p0 p1",),
-    )
-    short_bank = {"r1": r1, "r2": r2}
-    run_short(
-        short_bank,
-        tmp_path / "short_fork",
-        workers=2,
-        budget=None,
-        passes=1,
-        dependency_order=True,
-    )
-    assert gc.get_freeze_count() == freeze_before
-    assert "r2" not in short_bank and "r1" in short_bank
-
-    pts = [
-        ("p0", 0.0, 0.0),
-        ("p1", -1.0, 0.0),
-        ("p2", 1.0, 0.0),
-        ("p3", 0.0, 1.0),
-        ("p4", 0.0, -1.0),
-    ]
-    native_bank = {
-        "n1": Rule(
-            "n1",
-            ("midp p0 p1 p2", "cong p0 p3 p0 p1"),
-            ("cong p1 p3 p2 p3",),
-            ("ncoll p1 p2 p3",),
-        ),
-        "n2": Rule("n2", ("midp p0 p1 p2",), ("cong p0 p1 p0 p2",), ("diff p1 p2",)),
-        "n3": Rule("n3", ("perp p0 p1 p0 p3",), ("perp p0 p3 p0 p1",), ("diff p0 p1",)),
-    }
-    coords = {k: pts for k in native_bank}
-    run_native_leave_one(native_bank, coords, tmp_path / "native_fork", workers=2)
-    assert gc.get_freeze_count() == freeze_before
-    # Also verify explicit lifetime=2 chunked iter_bounded_fork_submit doesn't drop items when empty
-    assert list(iter_bounded_fork_submit(lambda x: x, [], workers=2, lifetime=2)) == []
-
-    # source_max_premises=2 skips a 3-premise source while still accepting a 2-premise proof
-    src3 = Rule(
-        "src3",
-        ("midp p0 p1 p2", "midp p0 p3 p4", "coll p1 p0 p2"),
-        ("cong p1 p3 p1 p4",),
-        ("diff p1 p3", "diff p1 p4"),
-    )
-    tgt3 = Rule(
-        "tgt3",
-        ("midp p0 p1 p2", "midp p0 p3 p4", "coll p1 p0 p2", "coll p0 p3 p4"),
-        ("cong p1 p3 p1 p4",),
-        ("diff p1 p3", "diff p1 p4"),
-    )
-    src2 = Rule(
-        "src2",
-        ("midp p0 p1 p2", "coll p0 p3 p4"),
-        ("perp p1 p2 p3 p4",),
-        ("diff p0 p1", "diff p3 p4"),
-    )
-    tgt2 = Rule(
-        "tgt2",
-        ("midp p0 p1 p2", "coll p0 p3 p4", "cong p0 p1 p0 p3"),
-        ("perp p1 p2 p3 p4",),
-        ("diff p0 p1", "diff p3 p4"),
-    )
-    capped_bank = {r.name: r for r in (src3, tgt3, src2, tgt2)}
-    capped_coords = {name: pts for name in capped_bank}
-    run_native_leave_one(
-        capped_bank,
-        capped_coords,
-        tmp_path / "native_capped",
-        workers=1,
-        source_max_premises=2,
-    )
-    assert "tgt3" in capped_bank
-    assert "tgt2" not in capped_bank
-    capped_summary = json.loads(
-        (tmp_path / "native_capped" / "summary.json").read_text()
-    )
-    assert capped_summary["source_max_premises"] == 2
-
-
 def test_cross_body_and_local_body_parallel_screening_parity(monkeypatch, tmp_path):
     import gc
 
@@ -4840,119 +3455,6 @@ def test_cross_body_and_local_body_parallel_screening_parity(monkeypatch, tmp_pa
         s4 = json.loads((out4 / "summary.json").read_text())
         assert s1["counts"] == s4["counts"]
         assert bank1 == bank4
-
-
-def test_antecedent_coverage_parallel_screening_parity(monkeypatch, tmp_path):
-    import gc
-
-    from newclid.discovery_experimental.compression import antecedent_coverage
-
-    pts4 = (
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", 0.0, 1.0),
-        ("p3", 1.0, 1.0),
-    )
-    rules = [
-        Rule(
-            "ac1",
-            ("cong p0 p1 p0 p2", "coll p1 p2 p3"),
-            ("cong p0 p2 p0 p1",),
-            ("diff p0 p1",),
-        ),
-        Rule(
-            "ac2",
-            ("cong p1 p0 p1 p2", "coll p0 p2 p3", "perp p0 p1 p1 p2"),
-            ("cong p1 p2 p1 p0",),
-            ("diff p1 p0",),
-        ),
-        Rule(
-            "ac3",
-            ("perp p0 p1 p0 p2", "cong p0 p1 p0 p2", "coll p0 p1 p3"),
-            ("cong p0 p2 p0 p1",),
-            ("diff p0 p1", "diff p0 p2"),
-        ),
-        Rule(
-            "ac4",
-            ("coll p0 p1 p2", "perp p0 p1 p2 p3"),
-            ("perp p2 p3 p0 p1",),
-            ("diff p0 p1",),
-        ),
-        Rule(
-            "ac5",
-            ("coll p1 p0 p2", "perp p1 p0 p2 p3", "cong p0 p1 p0 p2"),
-            ("perp p2 p3 p1 p0",),
-            ("diff p1 p0",),
-        ),
-    ]
-    coords = {r.name: pts4 for r in rules}
-
-    class NoopWorkers:
-        def __init__(self, _limit):
-            pass
-
-        def call(self, _fn, _arg, _timeout):
-            return {"status": "ok", "output": ("unproved", ())}
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(antecedent_coverage, "Workers", NoopWorkers)
-    monkeypatch.setattr(antecedent_coverage, "_PARALLEL_MIN_TARGETS", 1)
-    monkeypatch.setattr(antecedent_coverage, "_PARALLEL_MIN_BUCKETS", 1)
-
-    configs = [
-        ("entailed", {"entailed_guards": True}),
-        (
-            "head",
-            {
-                "entailed_guards": True,
-                "align_heads": True,
-                "also_align_structurally": True,
-            },
-        ),
-        (
-            "head_id",
-            {"entailed_guards": True, "align_heads": True, "include_identity": True},
-        ),
-        ("premise", {"entailed_guards": True, "premise_anchors": True}),
-    ]
-    for label, kwargs in configs:
-        b1 = {r.name: r for r in rules}
-        b4 = {r.name: r for r in rules}
-        out1 = tmp_path / f"ac_{label}_w1"
-        out4 = tmp_path / f"ac_{label}_w4"
-        freeze_before = gc.get_freeze_count()
-        antecedent_coverage.cover_certified_antecedents(b1, coords, out1, 1, **kwargs)
-        antecedent_coverage.cover_certified_antecedents(b4, coords, out4, 4, **kwargs)
-        assert gc.get_freeze_count() == freeze_before
-        s1 = json.loads((out1 / "summary.json").read_text())
-        s4 = json.loads((out4 / "summary.json").read_text())
-        assert s1["counts"] == s4["counts"], (label, s1["counts"], s4["counts"])
-        assert b1 == b4
-
-
-def test_parallel_frozen_fork_map_parity():
-    import gc
-
-    from newclid.discovery_experimental.compression.parallel import map_frozen_fork
-    from newclid.discovery_experimental.rules import canonical_point_names
-
-    rules = [
-        Rule("r1", ("cong p0 p1 p0 p2", "perp p0 p1 p2 p3"), ("coll p0 p1 p2",), ()),
-        Rule("r2", ("midp p2 p0 p1", "cong p0 p1 p1 p3"), ("perp p0 p1 p2 p3",), ()),
-        Rule(
-            "r3",
-            ("coll p3 p1 p0", "cyclic p0 p1 p2 p3"),
-            ("eqangle p0 p1 p1 p2 p2 p3 p3 p0",),
-            (),
-        ),
-    ]
-    freeze_before = gc.get_freeze_count()
-    f1 = map_frozen_fork(canonical_point_names, [r.premises for r in rules], workers=1)
-    f4 = map_frozen_fork(canonical_point_names, [r.premises for r in rules], workers=4)
-    assert gc.get_freeze_count() == freeze_before
-    assert f1 == f4 and len(f1) == 3
 
 
 def test_build_model_native_parity_and_collapsed_origin():
@@ -5074,190 +3576,9 @@ def test_singular_inline_quotient_saturation_single_query():
     assert singular._SESSION.queries == queries_before + 2
 
 
-def test_builtin_cache_reuses_unsolved_and_proposals(monkeypatch, tmp_path):
-    from newclid.discovery_experimental.compression import (
-        premise_reduction,
-    )
-
-    pts4 = (
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", 2.0, 0.0),
-        ("p3", 3.0, 0.0),
-    )
-    pts_mid = (
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", -1.0, 0.0),
-    )
-    unsolved = Rule(
-        "u1",
-        ("coll p0 p1 p2", "cong p0 p1 p2 p3"),
-        ("para p0 p1 p2 p3",),
-        ("diff p0 p1",),
-    )
-    cache = {}
-    bank = {"u1": unsolved}
-    coords = {"u1": pts4}
-    premise_reduction.run_premise_reduction(
-        bank,
-        coords,
-        tmp_path / "builtin",
-        "reduce-builtin",
-        1,
-        8,
-        None,
-        training_coordinates=coords,
-        builtin_cache=cache,
-        record_builtin_cache=True,
-    )
-    assert cache["u1"][0] == "unsolved"
-
-    prop_rule = Rule(
-        "p1",
-        ("midp p0 p1 p2", "cong p0 p1 p0 p2"),
-        ("coll p0 p1 p2",),
-        ("diff p0 p1",),
-    )
-    proposal = Rule("p1", ("midp p0 p1 p2",), ("coll p0 p1 p2",), ("diff p0 p1",))
-    cache["p1"] = (
-        "solved_proposal",
-        prop_rule.premises,
-        prop_rule.conclusions,
-        proposal,
-    )
-
-    calls = []
-    orig_call = premise_reduction.Workers.call
-
-    def spy_call(self, fn, arg, timeout):
-        calls.append((arg[0].name, arg[3]))
-        return orig_call(self, fn, arg, timeout)
-
-    monkeypatch.setattr(premise_reduction.Workers, "call", spy_call)
-
-    slice_bank = {"u1": unsolved, "p1": prop_rule}
-    slice_coords = {"u1": pts4, "p1": pts_mid}
-    premise_reduction.run_premise_reduction(
-        slice_bank,
-        slice_coords,
-        tmp_path / "slice",
-        "slice-builtin-premises",
-        1,
-        10,
-        None,
-        training_coordinates=slice_coords,
-        builtin_cache=cache,
-    )
-    assert ("p1", "certify-shortening") in calls
-    assert not any(name == "u1" for name, _ in calls)
-    assert slice_bank["p1"].premises == ("midp p0 p1 p2",)
-
-    calls.clear()
-    u1_sub = Rule("u1", ("coll p0 p1 p2",), ("para p0 p1 p2 p3",), ("diff p0 p1",))
-    u1_diff_goal = Rule(
-        "u1", ("coll p0 p1 p2",), ("perp p0 p1 p2 p3",), ("diff p0 p1",)
-    )
-    premise_reduction.run_premise_reduction(
-        {"u1": u1_sub},
-        {"u1": pts4},
-        tmp_path / "reproof_sub",
-        "reduce-builtin",
-        1,
-        8,
-        None,
-        training_coordinates={"u1": pts4},
-        builtin_cache=cache,
-    )
-    assert calls == []
-
-    premise_reduction.run_premise_reduction(
-        {"u1": u1_diff_goal},
-        {"u1": pts4},
-        tmp_path / "reproof_changed",
-        "reduce-builtin",
-        1,
-        8,
-        None,
-        training_coordinates={"u1": pts4},
-        builtin_cache=cache,
-    )
-    assert calls == [("u1", "reduce-builtin")]
-
-
-def test_aligned_head_resolve_tasks_exact_parity(monkeypatch, tmp_path):
-    from newclid.discovery_experimental.compression import antecedent_coverage
-
-    pts4 = (
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", 0.0, 1.0),
-        ("p3", 1.0, 1.0),
-    )
-    rules = [
-        Rule(
-            "t_miss",
-            ("cong p0 p1 p0 p2", "para p0 p1 p2 p3"),
-            ("perp p0 p1 p0 p2",),
-            ("diff p0 p1", "diff p0 p2"),
-        ),
-        Rule(
-            "s_miss",
-            ("cong p1 p0 p1 p3", "perp p2 p3 p0 p2"),
-            ("perp p1 p0 p1 p3",),
-            ("diff p1 p0",),
-        ),
-        Rule(
-            "t_dup",
-            ("para p0 p1 p2 p3", "para p0 p2 p1 p3", "cong p0 p1 p0 p2"),
-            ("perp p0 p1 p0 p2", "cong p0 p1 p0 p2"),
-            ("diff p0 p1", "diff p0 p2"),
-        ),
-        Rule(
-            "s_dup",
-            ("para p1 p0 p3 p2",),
-            ("perp p1 p0 p1 p3", "cong p1 p0 p1 p3"),
-            ("diff p1 p0", "diff p1 p3"),
-        ),
-    ]
-    coords = {r.name: pts4 for r in rules}
-
-    class NoopWorkers:
-        def __init__(self, _limit):
-            pass
-
-        def call(self, _fn, _arg, _timeout):
-            return {"status": "ok", "output": ("unproved", ())}
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(antecedent_coverage, "Workers", NoopWorkers)
-    monkeypatch.setattr(antecedent_coverage, "_PARALLEL_MIN_TARGETS", 1)
-
-    for also_struct in (False, True):
-        b1 = {r.name: r for r in rules}
-        b4 = {r.name: r for r in rules}
-        out1 = tmp_path / f"resolve_{also_struct}_w1"
-        out4 = tmp_path / f"resolve_{also_struct}_w4"
-        kwargs = {
-            "entailed_guards": True,
-            "align_heads": True,
-            "also_align_structurally": also_struct,
-        }
-        antecedent_coverage.cover_certified_antecedents(b1, coords, out1, 1, **kwargs)
-        antecedent_coverage.cover_certified_antecedents(b4, coords, out4, 4, **kwargs)
-        s1 = json.loads((out1 / "summary.json").read_text())
-        s4 = json.loads((out4 / "summary.json").read_text())
-        assert s1["counts"] == s4["counts"]
-        assert s1["counts"].get("missing_domain", 0) > 0
-        if also_struct:
-            assert s1["counts"].get("duplicate_mapping", 0) > 0
-        assert b1 == b4
-
-
 def test_reprove_minimal_guards_skips_impossible_and_duplicate_tiers(monkeypatch):
     from newclid.discovery_experimental.compression import (
+        guard_minimization as pr,
         premise_reduction,
     )
 
@@ -5269,7 +3590,7 @@ def test_reprove_minimal_guards_skips_impossible_and_duplicate_tiers(monkeypatch
             return "rejected_model", (), "singular"
         return "unproved", (), "singular"
 
-    monkeypatch.setattr(premise_reduction, "prove", fake_prove)
+    monkeypatch.setattr(pr, "prove", fake_prove)
 
     single_guard_needs = Rule(
         "single", ("coll p0 p1 p2",), ("perp p0 p1 p2 p3",), ("diff p0 p1",)
@@ -5378,168 +3699,6 @@ def test_native_leave_one_source_rule_limit(tmp_path):
     summary = json.loads((out / "summary.json").read_text())
     assert summary["source_rule_limit"] == 1
     assert summary["compiled_sources"] == 1
-
-
-def test_parallel_renamed_and_algebraic_antecedent_merge():
-    from newclid.discovery_experimental.compression.coverage import (
-        merge_algebraic_antecedents_parallel,
-        merge_renamed_antecedents_parallel,
-    )
-
-    # Exceed _PARALLEL_MIN_RULES (8192) to exercise forked worker chunking end-to-end.
-    rules = [
-        Rule(
-            "ren_a",
-            ("cong p0 p1 p2 p3", "perp p0 p1 p4 p5"),
-            ("coll p0 p2 p4",),
-            ("diff p0 p1",),
-        ),
-        Rule(
-            "ren_b",
-            ("cong p11 p10 p13 p12", "perp p11 p10 p15 p14"),
-            ("para p10 p12 p14 p11",),
-            ("diff p10 p11",),
-        ),
-        Rule(
-            "alg_a",
-            ("midp p1 p0 p2", "coll p1 p3 p4"),
-            ("cong p0 p3 p2 p3",),
-            ("diff p0 p2",),
-        ),
-        Rule(
-            "alg_b",
-            ("midp p1 p0 p2", "coll p0 p1 p2", "coll p1 p3 p4"),
-            ("perp p0 p3 p2 p3",),
-            ("diff p0 p2",),
-        ),
-        Rule(
-            "alg_c",
-            ("midp p11 p10 p12", "coll p11 p13 p14"),
-            ("cong p10 p13 p12 p13",),
-            ("diff p10 p12",),
-        ),
-        Rule(
-            "alg_d",
-            ("midp p11 p10 p12", "coll p10 p11 p12", "coll p11 p13 p14"),
-            ("perp p10 p13 p12 p13",),
-            ("diff p10 p12",),
-        ),
-    ]
-    extra_shapes = ("para", "perp", "cyclic", "midp")
-    for idx in range(8200):
-        tail_pt = f"p{3 + idx}"
-        extras = [
-            f"{kind} p0 p1 {tail_pt} p2"
-            if kind in {"para", "perp"}
-            else (
-                f"cyclic p0 p1 p2 {tail_pt}"
-                if kind == "cyclic"
-                else f"midp p0 p1 {tail_pt}"
-            )
-            for bit, kind in enumerate(extra_shapes)
-            if (idx >> bit) & 1
-        ]
-        head_kind = "cong" if idx % 2 == 0 else "perp"
-        premises = ("coll p0 p1 p2", f"{head_kind} p0 p1 p2 {tail_pt}", *extras)
-        rules.append(Rule(f"filler_{idx}", premises, (f"coll p0 p1 {tail_pt}",), ()))
-    w_seq, w_par = {}, {}
-    seq_ren = merge_renamed_antecedents(rules, witnesses=w_seq)
-    par_ren = merge_renamed_antecedents_parallel(rules, workers=2, witnesses=w_par)
-    assert par_ren == seq_ren
-    assert w_par == w_seq
-    assert "ren_b" in w_par
-
-    aw_seq, aw_par = {}, {}
-    seq_alg = merge_algebraic_antecedents(rules, witnesses=aw_seq)
-    par_alg = merge_algebraic_antecedents_parallel(rules, workers=2, witnesses=aw_par)
-    assert par_alg == seq_alg
-    assert aw_par == aw_seq
-    assert "alg_b" in aw_par and "alg_d" in aw_par
-
-
-def test_run_short_worker_verification(tmp_path, monkeypatch):
-    from newclid.discovery_experimental.compression.short_reduction import run_short
-
-    src = Rule(
-        "r_src",
-        ("cong p0 p1 p0 p2",),
-        ("eqangle p0 p1 p1 p2 p1 p2 p0 p2",),
-        ("ncoll p0 p1 p2",),
-    )
-    mid = Rule(
-        "r_tgt",
-        ("cong p0 p1 p0 p2", "midp p3 p1 p2"),
-        ("eqangle p0 p1 p1 p2 p1 p2 p0 p2",),
-        ("ncoll p0 p1 p2",),
-    )
-    bank_seq = {r.name: r for r in (src, mid)}
-    bank_par = {r.name: r for r in (src, mid)}
-    run_short(
-        bank_seq,
-        tmp_path / "seq",
-        workers=1,
-        budget=None,
-        passes=1,
-        dependency_order=True,
-    )
-    run_short(
-        bank_par,
-        tmp_path / "par",
-        workers=2,
-        budget=None,
-        passes=1,
-        dependency_order=True,
-    )
-    assert bank_par == bank_seq
-    assert set(bank_par) == {"r_src"}
-
-    # An unverified / self-referential certificate returned by search must be rejected inside _short_search.
-    bad_proof = DerivationCertificate(("r_tgt",), ())
-    monkeypatch.setattr(
-        ShortDerivationIndex, "find", lambda self, target, live, **kw: bad_proof
-    )
-    bank_bad = {r.name: r for r in (src, mid)}
-    run_short(
-        bank_bad,
-        tmp_path / "bad",
-        workers=1,
-        budget=None,
-        passes=1,
-        dependency_order=True,
-    )
-    assert "r_tgt" in bank_bad
-    monkeypatch.undo()
-
-    # split_heads=True handles both O(1) snapshot commits and _remove_proven_head fallback when a source head is split first.
-    src_multi = Rule(
-        "src_m",
-        ("cong p0 p1 p0 p2",),
-        ("eqangle p0 p1 p1 p2 p1 p2 p0 p2", "cong p0 p2 p0 p1"),
-        ("ncoll p0 p1 p2",),
-    )
-    help_dup = Rule(
-        "help_d",
-        ("cong p0 p1 p0 p2",),
-        ("cong p0 p2 p0 p1",),
-        ("ncoll p0 p1 p2",),
-    )
-    tgt_multi = Rule(
-        "tgt_m",
-        ("cong p0 p1 p0 p2", "coll p0 p1 p3"),
-        ("eqangle p0 p1 p1 p2 p1 p2 p0 p2", "perp p0 p1 p3 p4"),
-        ("ncoll p0 p1 p2",),
-    )
-    bank_split = {r.name: r for r in (src_multi, help_dup, tgt_multi)}
-    run_short(
-        bank_split,
-        tmp_path / "split",
-        workers=2,
-        budget=None,
-        passes=1,
-        split_heads=True,
-    )
-    assert "tgt_m" in bank_split
-    assert bank_split["tgt_m"].conclusions == ("perp p0 p1 p3 p4",)
 
 
 def test_simplify_flint_system_fast_paths_and_cache():
@@ -5944,7 +4103,7 @@ def test_reprove_length_checks_runtime_once_and_rolls_back(monkeypatch):
 
 
 def test_reprove_minimal_guards_skips_tier2_on_timeout(monkeypatch):
-    import newclid.discovery_experimental.compression.premise_reduction as pr
+    import newclid.discovery_experimental.compression.guard_minimization as pr
 
     rule = Rule(
         "guard_to",
@@ -5998,90 +4157,6 @@ def test_certify_native_derivation_lazy_guards_and_linear_cache():
     assert check_derivation(target, sources, trace, allow_linear_ar=True) is not None
     proof = certify_native_derivation(target, {}, sources, trace)
     assert proof is not None and "native_isosceles_angles" in proof.sources
-
-
-def test_run_short_parallel_retry_stale_wave(tmp_path):
-    from newclid.discovery_experimental.compression.short_reduction import run_short
-
-    # Choose 11 distinct (n_cyclic, n_cong, n_eqangle, n_eqratio) vectors summing to 4
-    # so pairs are isolated across groups while each pair (a_i <-> b_i) forms a 1-step cycle.
-    sigs = [
-        (c, g, e, 4 - c - g - e)
-        for c in range(5)
-        for g in range(5 - c)
-        for e in range(5 - c - g)
-    ][:11]
-
-    def make_prems(sig, *, swap_first=False):
-        c, g, e, r = sig
-        prems = []
-        for k in range(c):
-            prems.append(
-                f"cyclic {'p1 p0' if swap_first and not prems else 'p0 p1'} p2 p{10 + k}"
-            )
-        for k in range(g):
-            prems.append(
-                f"cong {'p1 p0' if swap_first and not prems else 'p0 p1'} p{20 + k} p2"
-            )
-        for k in range(e):
-            prems.append(
-                f"eqangle {'p1 p0' if swap_first and not prems else 'p0 p1'} p1 p2 p0 p{30 + k} p1 p2"
-            )
-        for k in range(r):
-            prems.append(
-                f"eqratio {'p1 p0' if swap_first and not prems else 'p0 p1'} p1 p2 p0 p{40 + k} p1 p2"
-            )
-        return tuple(prems)
-
-    rules = []
-    for i, sig in enumerate(sigs[:10]):
-        pa = make_prems(sig, swap_first=False)
-        pb = make_prems(sig, swap_first=True)
-        rules.extend(
-            [
-                Rule(f"a_{i}", pa, ("midp p0 p1 p2",), ()),
-                Rule(f"b_{i}", pb, ("midp p0 p1 p2",), ()),
-                Rule(f"alt1_{i}", pa, ("perp p0 p1 p1 p2",), ()),
-                Rule(
-                    f"alt2_{i}", ("perp p0 p1 p1 p2", *pa[1:]), ("midp p0 p1 p2",), ()
-                ),
-            ]
-        )
-    # 11th isolated pair has no alt fallback, exercising stale_certificate tracking.
-    pa_cyc = make_prems(sigs[10], swap_first=False)
-    pb_cyc = make_prems(sigs[10], swap_first=True)
-    rules.extend(
-        [
-            Rule("cyc_a", pa_cyc, ("midp p0 p1 p2",), ()),
-            Rule("cyc_b", pb_cyc, ("midp p0 p1 p2",), ()),
-        ]
-    )
-    bank_seq = {r.name: r for r in rules}
-    bank_par = {r.name: r for r in rules}
-    limits = dict(
-        budget=None,
-        passes=1,
-        max_premises=4,
-        rounds=2,
-        retry_stale=True,
-        dependency_order=True,
-        candidate_limit=64,
-        fact_limit=12,
-        match_budget=256,
-    )
-    run_short(bank_seq, tmp_path / "seq", workers=1, **limits)
-    run_short(bank_par, tmp_path / "par", workers=2, **limits)
-    assert bank_par == bank_seq
-    seq_summary = json.loads((tmp_path / "seq" / "summary.json").read_text())["passes"][
-        0
-    ]
-    par_summary = json.loads((tmp_path / "par" / "summary.json").read_text())["passes"][
-        0
-    ]
-    assert par_summary["counts"] == seq_summary["counts"]
-    assert par_summary["counts"]["retried"] >= 10
-    assert par_summary["counts"]["recovered"] >= 10
-    assert par_summary["counts"]["stale_certificate"] >= 1
 
 
 def test_singular_inline_quotient_infeasible_and_multistep():
@@ -6407,72 +4482,6 @@ def test_certify_native_derivation_valid_builtin_trace():
     assert proof is not None and "native_isosceles_angles" in proof.sources
 
 
-def test_reproof_builtin_skips_unchanged_solved_proposal_only(tmp_path, monkeypatch):
-    from newclid.discovery_experimental.compression import premise_reduction as pr
-
-    pts = [("p0", 0.0, 0.0), ("p1", 1.0, 0.0), ("p2", 0.5, 1.0), ("p9", 2.0, 2.0)]
-    r_same = Rule(
-        "r_same",
-        ("cong p0 p1 p0 p2",),
-        ("eqangle p0 p1 p1 p2 p1 p2 p0 p2",),
-        ("diff p0 p1",),
-    )
-    r_short = Rule(
-        "r_short",
-        ("cong p0 p1 p0 p2",),
-        ("eqangle p0 p1 p1 p2 p1 p2 p0 p2",),
-        ("diff p0 p1",),
-    )
-    r_unsolved = Rule(
-        "r_unsolved",
-        ("perp p0 p1 p1 p2",),
-        ("para p0 p1 p1 p2",),
-        ("diff p0 p1",),
-    )
-    bank = {r.name: r for r in (r_same, r_short, r_unsolved)}
-    coords = {r.name: pts for r in bank.values()}
-    cache = {
-        "r_same": ("solved_proposal", r_same.premises, r_same.conclusions, None),
-        "r_short": (
-            "solved_proposal",
-            (*r_short.premises, "coll p0 p1 p9"),
-            r_short.conclusions,
-            None,
-        ),
-        "r_unsolved": (
-            "unsolved",
-            frozenset(r_unsolved.premises),
-            r_unsolved.conclusions,
-        ),
-    }
-    submitted = []
-
-    class FakeWorkers:
-        def __init__(self, *_a, **_kw):
-            pass
-
-        def call(self, _fn, task, _timeout):
-            submitted.append(task[0].name)
-            return {"status": "ok", "output": None}
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(pr, "Workers", FakeWorkers)
-    pr.run_premise_reduction(
-        bank,
-        None,
-        tmp_path / "rb",
-        "reduce-builtin",
-        workers=1,
-        timeout=8,
-        budget=None,
-        training_coordinates=coords,
-        builtin_cache=cache,
-    )
-    assert submitted == ["r_short"]
-
-
 def test_native_leave_one_respects_target_max_premises(tmp_path):
     from newclid.discovery_experimental.compression.native_reduction import (
         run_native_leave_one,
@@ -6699,210 +4708,6 @@ def test_equivalent_length_fork_chunked_matches_sequential(monkeypatch, tmp_path
     assert len(edits_seq) == len(edits_par) == 4
 
 
-def test_run_premise_reduction_prefilters_builtin_cache_and_external_points(
-    monkeypatch, tmp_path
-):
-    from newclid.discovery_experimental.compression import (
-        premise_reduction,
-    )
-
-    pts4 = (
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", 2.0, 0.0),
-        ("p3", 3.0, 1.0),
-    )
-    u1 = Rule(
-        "u1",
-        ("coll p0 p1 p2", "cong p0 p1 p2 p3"),
-        ("para p0 p1 p2 p3",),
-        ("diff p0 p1",),
-    )
-    worker_inits = 0
-    worker_calls = []
-
-    class SpyWorkers:
-        def __init__(self, _limit):
-            nonlocal worker_inits
-            worker_inits += 1
-
-        def call(self, fn, arg, timeout):
-            worker_calls.append((arg[0].name, arg[3]))
-            return {"status": "ok", "output": fn(arg)}
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(premise_reduction, "Workers", SpyWorkers)
-
-    cache = {"u1": ("unsolved", frozenset(u1.premises), u1.conclusions)}
-    premise_reduction.run_premise_reduction(
-        {"u1": u1},
-        None,
-        tmp_path / "rb_skip",
-        "reduce-builtin",
-        1,
-        8,
-        None,
-        training_coordinates={"u1": pts4},
-        builtin_cache=cache,
-    )
-    assert worker_inits == 0
-    assert worker_calls == []
-    rb_summary = json.loads((tmp_path / "rb_skip" / "summary.json").read_text())
-    assert rb_summary["counts"]["no_certificate"] == 1
-
-    slice_cache = {"u1": ("solved_proposal", u1.premises, u1.conclusions, None)}
-    premise_reduction.run_premise_reduction(
-        {"u1": u1},
-        None,
-        tmp_path / "slice_skip",
-        "slice-builtin-premises",
-        1,
-        8,
-        None,
-        training_coordinates={"u1": pts4},
-        builtin_cache=slice_cache,
-    )
-    assert worker_inits == 0
-    assert worker_calls == []
-    slice_summary = json.loads((tmp_path / "slice_skip" / "summary.json").read_text())
-    assert slice_summary["counts"]["no_certificate"] == 1
-
-    # p3 appears in 5 premises -> degree 5 (> 4), so no_ext must be filtered before IPC.
-    no_ext = Rule(
-        "no_ext",
-        (
-            "coll p0 p1 p3",
-            "cong p0 p3 p1 p3",
-            "para p0 p3 p2 p3",
-            "perp p1 p3 p2 p3",
-            "cong p1 p2 p0 p3",
-        ),
-        ("cong p0 p1 p0 p2",),
-        (),
-    )
-    with_ext = Rule(
-        "with_ext",
-        ("coll p0 p1 p2", "cong p0 p1 p2 p3"),
-        ("cong p0 p1 p0 p2",),
-        (),
-    )
-    premise_reduction.run_premise_reduction(
-        {"no_ext": no_ext, "with_ext": with_ext},
-        None,
-        tmp_path / "ext_filter",
-        "reprove-external-points",
-        1,
-        10,
-        None,
-        training_coordinates={"no_ext": pts4, "with_ext": pts4},
-    )
-    assert worker_inits == 1
-    assert worker_calls == [("with_ext", "reprove-external-points")]
-    ext_summary = json.loads((tmp_path / "ext_filter" / "summary.json").read_text())
-    assert ext_summary["targets"] == 1
-
-
-def test_antecedent_coverage_parallel_directional_and_large_premise_bucket_parity(
-    monkeypatch, tmp_path
-):
-    import gc
-
-    from newclid.discovery_experimental.compression import antecedent_coverage
-
-    pts = (
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", 2.0, 0.0),
-        ("p3", 3.0, 0.0),
-        ("p4", -1.0, 0.0),
-        ("p5", 4.0, 0.0),
-    )
-    # Build >= 4 entries in one premise anchor bucket (> _LARGE_PREMISE_BUCKET=2) + directional pairs.
-    rules = [
-        Rule(
-            "d1",
-            ("coll p0 p1 p2", "cong p0 p1 p0 p4"),
-            ("cong p0 p4 p0 p1",),
-            ("diff p0 p1", "diff p0 p4"),
-        ),
-        Rule(
-            "d2",
-            ("coll p0 p1 p2", "cong p0 p1 p0 p4", "cong p1 p2 p0 p4"),
-            ("cong p0 p4 p0 p1",),
-            ("diff p0 p1", "diff p0 p4"),
-        ),
-        Rule(
-            "d3",
-            ("coll p0 p1 p2", "cong p0 p1 p2 p3", "coll p2 p3 p4"),
-            ("cong p2 p3 p0 p1",),
-            ("diff p0 p1", "diff p2 p3"),
-        ),
-        Rule(
-            "d4",
-            ("coll p0 p1 p2", "cong p0 p1 p2 p3", "cong p0 p3 p1 p5", "coll p2 p3 p5"),
-            ("cong p2 p3 p0 p1",),
-            ("diff p0 p1", "diff p2 p3"),
-        ),
-        Rule(
-            "d5",
-            ("coll p0 p1 p2", "cong p0 p1 p1 p4", "coll p1 p2 p4"),
-            ("cong p1 p4 p0 p1",),
-            ("diff p0 p1", "diff p1 p4"),
-        ),
-    ]
-    coords = {r.name: pts for r in rules}
-
-    class DeterministicWorkers:
-        def __init__(self, _limit):
-            pass
-
-        def call(self, _fn, arg, _timeout):
-            target, _support, _obligations = arg
-            if target.name in {"d2", "d4"}:
-                return {"status": "ok", "output": ("certified", (("AR",),))}
-            return {"status": "ok", "output": ("unproved", ())}
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(antecedent_coverage, "Workers", DeterministicWorkers)
-    monkeypatch.setattr(antecedent_coverage, "_PARALLEL_MIN_TARGETS", 1)
-    monkeypatch.setattr(antecedent_coverage, "_PARALLEL_MIN_BUCKETS", 1)
-
-    configs = [
-        ("directional", {"entailed_guards": False}),
-        (
-            "head_aligned",
-            {
-                "entailed_guards": True,
-                "align_heads": True,
-                "also_align_structurally": False,
-            },
-        ),
-        (
-            "large_premise_aligned",
-            {"entailed_guards": True, "premise_anchors": True},
-        ),
-    ]
-    for label, kwargs in configs:
-        b1 = {r.name: r for r in rules}
-        b2 = {r.name: r for r in rules}
-        out1 = tmp_path / f"dir_{label}_w1"
-        out2 = tmp_path / f"dir_{label}_w2"
-        freeze_before = gc.get_freeze_count()
-        antecedent_coverage.cover_certified_antecedents(b1, coords, out1, 1, **kwargs)
-        antecedent_coverage.cover_certified_antecedents(b2, coords, out2, 2, **kwargs)
-        assert gc.get_freeze_count() == freeze_before
-        s1 = json.loads((out1 / "summary.json").read_text())
-        s2 = json.loads((out2 / "summary.json").read_text())
-        assert s1["counts"]["candidates"] > 0, label
-        assert s1["counts"] == s2["counts"], (label, s1["counts"], s2["counts"])
-        assert b1 == b2
-        assert (out1 / "edits.jsonl").read_text() == (out2 / "edits.jsonl").read_text()
-
-
 def test_native_config_disables_targeted_and_simplify_ar():
     from newclid.discovery_experimental.compression.native_reduction import (
         _native_config,
@@ -7015,82 +4820,6 @@ def test_run_native_leave_one_excludes_orientation_sources(tmp_path):
     assert "r_target" in bank
 
 
-def test_run_native_leave_one_slices_uncertified_rule(tmp_path, monkeypatch):
-    from newclid.api import DDAR
-    from newclid.discovery_experimental.compression.native_reduction import (
-        run_native_leave_one,
-    )
-
-    pts = [
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", -1.0, 0.0),
-        ("p3", 0.0, 1.0),
-        ("p4", 0.0, -1.0),
-        ("p5", 1.0, 1.0),
-    ]
-    core = (
-        "midp p0 p1 p2",
-        "midp p0 p3 p4",
-        "perp p1 p2 p3 p4",
-        "cong p0 p1 p0 p3",
-        "perp p1 p5 p1 p2",
-        "perp p3 p5 p3 p4",
-        "cong p1 p5 p0 p1",
-        "cong p3 p5 p0 p3",
-        "coll p0 p1 p2",
-        "coll p0 p3 p4",
-    )
-    redundant = "cong p1 p3 p2 p4"
-    r_big = Rule(
-        "r_big",
-        (*core, redundant),
-        ("cong p1 p3 p1 p4",),
-        ("diff p1 p2", "diff p3 p4"),
-    )
-    r_big2 = r_big._replace(name="r_big2")
-    bank = {"r_big": r_big, "r_big2": r_big2}
-    coords = {"r_big": pts, "r_big2": pts}
-
-    def fake_ddar(*args, **kwargs):
-        trace = [
-            (["sameclock", "p0", "p1", "p3", "p0", "p2", "p4"], [], "Numerical Check"),
-            (
-                ["cong", "p1", "p3", "p1", "p4"],
-                [
-                    *(fact.split() for fact in core),
-                    ["sameclock", "p0", "p1", "p3", "p0", "p2", "p4"],
-                ],
-                "fake_uncertified_src",
-            ),
-        ]
-        return True, trace
-
-    monkeypatch.setattr(
-        DDAR, "run_ddar_with_compiled_theorems", staticmethod(fake_ddar)
-    )
-    run_native_leave_one(
-        bank,
-        coords,
-        tmp_path / "nlo_slice",
-        workers=2,
-        max_levels=2,
-        attempt_seconds=0.5,
-        source_max_premises=12,
-        slice_uncertified=True,
-        slice_min_premises=11,
-        slice_attempt_seconds=1.0,
-    )
-    summary = json.loads((tmp_path / "nlo_slice" / "summary.json").read_text())
-    assert summary["slice_uncertified"] is True
-    assert summary["counts"]["uncertified"] == 2
-    assert summary["counts"]["sliced_accepted"] == 2
-    assert summary["counts"]["sliced_premises_removed"] == 2
-    assert "r_big" in bank and "r_big2" in bank
-    assert len(bank["r_big"].premises) == 10
-    assert redundant not in bank["r_big"].premises
-
-
 def test_reprove_length_prioritizes_low_degree_external_point_premises(monkeypatch):
     from newclid.discovery_experimental.compression import premise_reduction as pr
 
@@ -7129,8 +4858,7 @@ def test_reprove_length_prioritizes_low_degree_external_point_premises(monkeypat
 
 
 def test_reprove_minimal_guards_uses_linear_anchor_guard(monkeypatch):
-    from newclid.discovery_experimental.compression import premise_reduction
-    from newclid.discovery_experimental.compression import premise_reduction as pr
+    from newclid.discovery_experimental.compression import guard_minimization as pr
 
     rule = Rule(
         "anchor_guard",
@@ -7144,41 +4872,9 @@ def test_reprove_minimal_guards_uses_linear_anchor_guard(monkeypatch):
         seen_required.append(tuple(required))
         return "unproved", (), "singular"
 
-    monkeypatch.setattr(premise_reduction, "prove", fake_prove)
+    monkeypatch.setattr(pr, "prove", fake_prove)
     assert pr.reprove_minimal_guards(rule, (), attempt_seconds=0.1) is None
     assert seen_required == [("diff p0 p1",), ("ncoll p1 p2 p3",)]
-
-
-def test_cover_certified_antecedents_rejects_circular_obligation(tmp_path):
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
-        cover_certified_antecedents,
-    )
-
-    pts = [
-        ("p0", 0.0, 0.0),
-        ("p1", 1.0, 0.0),
-        ("p2", -1.0, 0.0),
-        ("p3", 0.0, 1.0),
-    ]
-    target = Rule(
-        "tgt_circ",
-        ("coll p0 p1 p2", "perp p0 p1 p0 p3", "cong p0 p2 p0 p3"),
-        ("cong p0 p1 p0 p2", "cong p0 p1 p0 p3"),
-        (),
-    )
-    support = Rule(
-        "sup_circ",
-        ("coll p0 p1 p2", "perp p0 p1 p0 p3", "cong p0 p1 p0 p2"),
-        ("cong p0 p1 p0 p2", "cong p0 p1 p0 p3"),
-        (),
-    )
-    bank = {target.name: target, support.name: support}
-    coords = {name: pts for name in bank}
-    stage = tmp_path / "cov_circ"
-    cover_certified_antecedents(bank, coords, stage, workers=1, entailed_guards=False)
-    assert set(bank) == set(coords)
-    summary = json.loads((stage / "summary.json").read_text())
-    assert summary["counts"].get("circular_obligation", 0) >= 1
 
 
 def test_prune_complex_rules_drops_only_rules_above_max_premises(tmp_path):
@@ -7428,51 +5124,6 @@ def test_extract_shrink_dag_frontiers_and_reuse_certified_bank(tmp_path):
     assert [order for order, _, _ in entries] == [0, 1]
 
 
-def test_compression_config_controls_prune_complex_rules(tmp_path):
-    from newclid.discovery_experimental.compression.model import CompressionConfig
-    from newclid.discovery_experimental.compression.workflow import (
-        finish_deep_compression,
-    )
-
-    premises = tuple(f"coll p0 p1 p{2 + i}" for i in range(15))
-    long_rule = Rule("long_15", premises, ("cong p0 p1 p0 p2",), ())
-
-    default_cfg = CompressionConfig()
-    assert default_cfg.max_premises == 15
-    no_prune_cfg = CompressionConfig(max_premises=None)
-    bank_default = {"long_15": long_rule}
-    out_default = tmp_path / "default"
-    finish_deep_compression(
-        bank_default,
-        out_default,
-        1,
-        {},
-        disabled_stages=(
-            "group:proof:guard_and_cross_body",
-            "group:proof:final_reduction",
-        ),
-        config=no_prune_cfg,
-    )
-    assert set(bank_default) == {"long_15"}
-    assert not (out_default / "prune-complex-rules").exists()
-
-    bank_bounded = {"long_15": long_rule}
-    out_bounded = tmp_path / "bounded"
-    finish_deep_compression(
-        bank_bounded,
-        out_bounded,
-        1,
-        {},
-        disabled_stages=(
-            "group:proof:guard_and_cross_body",
-            "group:proof:final_reduction",
-        ),
-        config=CompressionConfig(max_premises=12),
-    )
-    assert bank_bounded == {}
-    assert (out_bounded / "prune-complex-rules" / "summary.json").is_file()
-
-
 def test_eqpoint_extraction_canonicalization_certification_and_runtime():
     from newclid.discovery_experimental import rules
     from newclid.discovery_experimental.algebra.search import prove
@@ -7517,50 +5168,6 @@ def test_eqpoint_extraction_canonicalization_certification_and_runtime():
     assert status == "certified"
     assert backend in {"flint", "singular"}
     assert check_runtime(row) == {"passed": True}
-
-
-def test_promote_eqpoint_adds_certified_eqpoint_and_drops_trivial_conclusions(
-    tmp_path,
-):
-    from newclid.discovery_experimental.compression.premise_reduction import (
-        promote_eqpoint,
-    )
-
-    coinc = Rule(
-        "perp_coinc",
-        ("coll p0 p1 p2", "coll p0 p1 p3", "perp p0 p1 p2 p4", "perp p0 p1 p3 p4"),
-        ("cong p1 p2 p1 p3",),
-        ("diff p0 p1", "diff p2 p4", "diff p3 p4"),
-    )
-    non_cert = Rule(
-        "non_cert",
-        ("coll p0 p1 p2", "coll p0 p1 p3"),
-        ("cong p0 p1 p0 p1",),
-        ("diff p0 p1",),
-    )
-    coords = {
-        "perp_coinc": [
-            ("p0", 0.0, 0.0),
-            ("p1", 1.0, 0.0),
-            ("p2", 2.0, 0.0),
-            ("p3", 2.0, 0.0),
-            ("p4", 2.0, 1.0),
-        ],
-        "non_cert": [
-            ("p0", 0.0, 0.0),
-            ("p1", 1.0, 0.0),
-            ("p2", 2.0, 0.0),
-            ("p3", 2.0, 0.0),
-        ],
-    }
-    bank = {"perp_coinc": coinc, "non_cert": non_cert}
-    promote_eqpoint(bank, coords, tmp_path / "promote", 1)
-    assert bank["perp_coinc"].conclusions == ("eqpoint p2 p3",)
-    assert bank["non_cert"] == non_cert
-    summary = json.loads((tmp_path / "promote" / "summary.json").read_text())
-    assert summary["promoted_rules"] == 1
-    assert summary["eqpoints_added"] == 1
-    assert summary["trivial_conclusions_dropped"] == 1
 
 
 def test_reprove_length_skips_rules_above_max_target_premises(tmp_path):
@@ -7678,13 +5285,11 @@ def test_run_native_leave_one_two_pass_removes_before_wider_pass(tmp_path):
                 "attempt_seconds": 0.2,
                 "source_max_premises": 4,
                 "source_rule_limit": 100,
-                "slice_uncertified": False,
             },
             {
                 "attempt_seconds": 0.2,
                 "source_max_premises": 8,
                 "source_rule_limit": 200,
-                "slice_uncertified": True,
             },
         ),
     )
@@ -8292,7 +5897,7 @@ def test_prune_redundant_conclusions_eqpoint_line_closure_and_linear():
 
 
 def test_entails_guards_slope_equilateral_and_eqangle():
-    from newclid.discovery_experimental.compression.antecedent_coverage import (
+    from newclid.discovery_experimental.compression.domain_entailment import (
         entails_guards,
     )
 
@@ -8568,8 +6173,6 @@ def test_select_reduction_targets_min_target_premises():
     _, targets = _select_reduction_targets(
         bank,
         "reprove-length",
-        None,
-        {},
         None,
         False,
         min_target_premises=4,

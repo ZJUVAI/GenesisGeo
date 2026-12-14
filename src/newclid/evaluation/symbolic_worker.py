@@ -108,6 +108,7 @@ def solve(job):
                     "eqratio": 7,
                     "eqangle": 8,
                 }
+                goal_pt_set = {a for _, g_args in native_solver.goals for a in g_args}
                 match_prems = [
                     " ".join((k, *args)) for k, args in native_solver.premises
                 ]
@@ -122,26 +123,40 @@ def solve(job):
                     fact_str = " ".join((kind, *args_list))
                     if fact_str not in seen_mp:
                         seen_mp.add(fact_str)
-                        derived_candidates.append((prio, fact_str, kind, args_list))
-                derived_candidates.sort(key=lambda x: (x[0], x[1]))
-                # Prevent high-volume predicates (eqangle/coll) from starving other predicate types.
-                per_kind_cap = {"eqangle": 64, "coll": 48}
+                        goal_ov = len(set(args_list) & goal_pt_set)
+                        derived_candidates.append(
+                            (prio, -goal_ov, fact_str, kind, args_list)
+                        )
+                derived_candidates.sort(key=lambda x: (x[0], x[1], x[2]))
+                # Balanced per-kind quotas so high-volume predicates never starve
+                # coll, eqratio, eqangle, or late-alphabet variables on large diagrams.
+                per_kind_cap = {
+                    "midp": 64,
+                    "perp": 128,
+                    "circle": 96,
+                    "cyclic": 160,
+                    "para": 128,
+                    "cong": 192,
+                    "coll": 96,
+                    "eqratio": 64,
+                    "eqangle": 160,
+                }
                 kind_used: dict[str, int] = {}
                 selected_derived = []
-                for prio, f, kind, args_list in derived_candidates:
-                    cap = per_kind_cap.get(kind)
-                    if cap is not None and kind_used.get(kind, 0) >= cap:
+                for prio, _, f, kind, args_list in derived_candidates:
+                    cap = per_kind_cap.get(kind, 96)
+                    if kind_used.get(kind, 0) >= cap:
                         continue
                     kind_used[kind] = kind_used.get(kind, 0) + 1
                     selected_derived.append((prio, f, kind, args_list))
-                    if len(selected_derived) >= 192:
+                    if len(selected_derived) >= 768:
                         break
                 match_prems.extend(f for _, f, _, _ in selected_derived)
-                # Inject up to 80 high-specificity Tier-1 derived lemmas (excluding coll/eqangle/eqratio)
+                # Inject up to 140 high-specificity Tier-1 derived lemmas (excluding coll/eqangle/eqratio)
                 # directly into Tier-2 branches so Stage-2A Baseline DDAR inherits them for free.
                 derived_for_branch = [
-                    (k, a) for prio, _, k, a in derived_candidates if prio <= 5
-                ][:80]
+                    (k, a) for prio, _, _, k, a in derived_candidates if prio <= 5
+                ][:140]
 
                 t2_solved, tier2_aux_rule = run_tier2_aux_branches(
                     name,
@@ -154,7 +169,7 @@ def solve(job):
                     match_premises=match_prems,
                     derived_premises=derived_for_branch,
                     top_k=aux_top_k,
-                    full_tier1_k=min(aux_top_k, max(160, aux_top_k // 2)),
+                    full_tier1_k=min(aux_top_k, 240),
                     branch_seconds=aux_branch_seconds,
                 )
                 if t2_solved:
