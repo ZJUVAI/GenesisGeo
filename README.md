@@ -23,10 +23,12 @@ GenesisGeo is a neuro-symbolic system that proves geometry theorems by combining
 | Variant | IMO-30 | IMO-95 | HAGeo-409 |
 |---------|-------:|-------:|----------:|
 | Text | 28/30 | 59/95 | 270/409 |
-| Vision + Text | **29/30** | **63/95** | **278/409** |
+| Vision + Text | **29/30** | 63/95 | 278/409 |
+| Rule Discovery *(Experimental)*† | **29/30** | **67/95** | **293/409** |
 
-Paper-reported results with a 32 × 512 × 4 search budget and a
-60-minute time limit per problem.
+Paper-reported results (`Text`, `Vision + Text`) use a 32 × 512 × 4 search budget and a 60-minute time limit per problem.
+
+† **Experimental (work in progress):** Pure-CPU symbolic deduction with automatically discovered rules under a 10-minute per-problem limit. Median solve times are **0.7s** (IMO-30), **5.6s** (IMO-95), and **2.6s** (HAGeo-409) on a single CPU core per problem.
 
 ### Symbolic Engine performance on IMO-30
 
